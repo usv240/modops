@@ -2,7 +2,7 @@ import type { KVStore } from '@devvit/public-api'
 import type { PresenceEntry } from '../../types.js'
 import { keys } from '../../store/keys.js'
 import { readJson, writeJson, removeKey } from '../../store/helpers.js'
-import { config } from '../../config.js'
+import { appConfig as config } from '../../config.js'
 import { isOlderThan, nowMs } from '../../utils/time.js'
 
 // Update a mod's presence — called whenever they interact with the queue

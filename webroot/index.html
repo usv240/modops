@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModOps</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #f6f7f8;
+  --surface:  #ffffff;
+  --border:   #edeff1;
+  --text:     #1c1c1c;
+  --weak:     #878a8c;
+  --green:    #46d160;
+  --red:      #d93025;
+  --orange:   #f4a428;
+  --blue:     #0079d3;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Layout shell ──────────────────────────────────────── */
+#shell { display: flex; flex-direction: column; height: 100vh; }
+.fixed { flex-shrink: 0; background: var(--surface); border-bottom: 1px solid var(--border); }
+#content { flex: 1; overflow-y: auto; padding: 10px 12px; min-height: 0; }
+
+/* ── Header ────────────────────────────────────────────── */
+#header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.title  { font-size: 16px; font-weight: 700; flex: 1; }
+.demo-pill { font-size: 11px; color: var(--weak); background: var(--bg);
+             padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); }
+
+/* ── Stats bar ─────────────────────────────────────────── */
+#stats { display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+         padding: 5px 12px; font-size: 12px; }
+.sep  { color: var(--border); }
+
+/* ── Tabs ──────────────────────────────────────────────── */
+#tabs { display: flex; align-items: center; gap: 6px; padding: 8px 12px; }
+.tab  { padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border);
+        background: var(--surface); cursor: pointer; font-size: 13px; font-weight: 500;
+        color: var(--text); }
+.tab.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+/* ── Buttons ───────────────────────────────────────────── */
+.btn  { padding: 4px 10px; border: 1px solid var(--border); border-radius: 4px;
+        background: var(--surface); cursor: pointer; font-size: 12px; color: var(--text); }
+.btn:hover   { background: var(--bg); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn-sm  { padding: 3px 8px; font-size: 11px; }
+.btn-pri { background: var(--blue); color: #fff; border-color: var(--blue); }
+.btn-hdr { border-color: var(--border); font-size: 12px; }
+.btn-hdr.grn { color: var(--green); border-color: var(--green); font-weight: 600; }
+
+/* ── Cards ─────────────────────────────────────────────── */
+.card { background: var(--surface); border: 1px solid var(--border);
+        border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+.card-urgent  { border-left: 3px solid var(--red); }
+.card-routine { border-left: 3px solid var(--border); }
+
+/* ── Queue items ───────────────────────────────────────── */
+.badge { font-size: 11px; font-weight: 700; text-transform: uppercase;
+         letter-spacing: .3px; margin-bottom: 4px; }
+.badge-flood  { color: var(--red); }
+.badge-lowrep { color: var(--orange); }
+
+.q-title { font-size: 13px; font-weight: 600; margin: 4px 0;
+           display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.q-meta  { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.q-reason { color: var(--weak); font-size: 12px; flex: 1;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-acts  { display: flex; gap: 4px; flex-shrink: 0; }
+.q-row   { display: flex; align-items: center; gap: 8px; }
+.q-row .q-name { font-size: 13px; flex: 1;
+                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lock-lbl { font-size: 11px; color: var(--weak); white-space: nowrap; }
+
+/* ── Signal ────────────────────────────────────────────── */
+.sig { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.sig-h { color: var(--green); }
+.sig-m { color: var(--orange); }
+.sig-l { color: var(--red); }
+
+/* ── Modmail ───────────────────────────────────────────── */
+.mm-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mm-row { display: flex; align-items: center; gap: 6px; padding: 4px 0;
+          border-top: 1px solid var(--border); font-size: 12px; }
+.mm-subj { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-auth { color: var(--weak); font-size: 11px; white-space: nowrap; }
+.new-tag { color: var(--orange); font-size: 10px; font-weight: 700;
+           background: #fff8e7; padding: 1px 5px; border-radius: 3px; flex-shrink: 0; }
+
+/* ── Surge ─────────────────────────────────────────────── */
+.surge      { border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+.surge-hi   { background: #fffbeb; border: 1px solid #f59e0b; }
+.surge-crit { background: #fee2e2; border: 1px solid var(--red); }
+.surge-mod  { background: var(--bg); border: 1px solid var(--border); }
+.surge-ttl  { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.surge-sub  { font-size: 12px; color: var(--weak); }
+
+/* ── Handoff ───────────────────────────────────────────── */
+.hf-row { display: flex; align-items: center; gap: 6px; padding: 4px 0;
+          border-top: 1px solid var(--border); font-size: 12px; }
+.hf-res { font-weight: 700; flex-shrink: 0; width: 18px; }
+.hf-ttl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hf-mod { color: var(--weak); flex-shrink: 0; }
+
+/* ── AutoMod templates ─────────────────────────────────── */
+.tpl-row  { display: flex; align-items: center; gap: 10px; }
+.tpl-info { flex: 1; }
+.tpl-name { font-size: 13px; font-weight: 600; }
+.tpl-desc { font-size: 12px; color: var(--weak); margin-top: 1px; }
+.pager    { display: flex; align-items: center; justify-content: space-between;
+            padding: 6px 0; font-size: 12px; color: var(--weak); }
+
+/* ── Team panel ────────────────────────────────────────── */
+.team-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
+.dot-grn  { color: var(--green); font-size: 10px; }
+
+/* ── Settings panel ────────────────────────────────────── */
+.set-row  { display: flex; align-items: center; justify-content: space-between;
+            padding: 6px 0; font-size: 13px; border-top: 1px solid var(--border); }
+.set-lbl  { color: var(--weak); }
+.set-val  { font-size: 12px; font-weight: 600; }
+
+/* ── Misc ──────────────────────────────────────────────── */
+.empty       { text-align: center; padding: 40px 20px; color: var(--weak); }
+.empty-ok    { font-size: 20px; font-weight: 700; color: var(--green); margin-bottom: 8px; }
+.collecting  { font-size: 12px; color: var(--weak); background: var(--surface);
+               border: 1px solid var(--border); border-radius: 8px;
+               padding: 10px 12px; margin-bottom: 8px; }
+.footer-note { font-size: 11px; color: var(--weak); padding: 6px 0; }
+.section-ttl { font-size: 15px; font-weight: 700; margin-bottom: 2px; }
+.section-sub { font-size: 12px; color: var(--weak); margin-bottom: 10px; }
+.gap-row     { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; }
+.gap-icon    { color: var(--orange); font-weight: 700; flex-shrink: 0; }
+.overlay     { background: var(--surface); border: 1px solid var(--border);
+               border-radius: 8px; padding: 12px; margin: 8px 12px 0; }
+</style>
+</head>
+<body>
+<div id="shell">
+  <div id="header"  class="fixed"></div>
+  <div id="stats"   class="fixed"></div>
+  <div id="tabs"    class="fixed"></div>
+  <div id="overlay-zone"></div>
+  <div id="content"><div class="empty"><p>Loading...</p></div></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

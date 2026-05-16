@@ -2,7 +2,7 @@ import type { KVStore } from '@devvit/public-api'
 import type { HandoffSummary, HandoffAction } from '../../types.js'
 import { keys } from '../../store/keys.js'
 import { readJson, writeJson } from '../../store/helpers.js'
-import { config } from '../../config.js'
+import { appConfig as config } from '../../config.js'
 import { nowMs } from '../../utils/time.js'
 
 // Record a mod action into the rolling handoff log

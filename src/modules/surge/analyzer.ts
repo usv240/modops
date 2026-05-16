@@ -2,7 +2,7 @@ import type { KVStore } from '@devvit/public-api'
 import type { ActivityBucket, SurgePrediction, SurgeSeverity } from '../../types.js'
 import { keys } from '../../store/keys.js'
 import { readJson, writeJson } from '../../store/helpers.js'
-import { config } from '../../config.js'
+import { appConfig as config } from '../../config.js'
 import { rollingAverage, safeDivide } from '../../utils/math.js'
 import { nowMs, hourLabel, DAY_NAMES } from '../../utils/time.js'
 

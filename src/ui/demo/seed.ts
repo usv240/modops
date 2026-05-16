@@ -2,8 +2,7 @@ import type { PresenceEntry, TrustSignal, SurgePrediction, HandoffSummary, Queue
 import type { ModmailConvo } from '../../modules/modmail/reader.js'
 
 // Pre-seeded data for demo mode.
-// Uses realistic usernames, post titles, and report reasons
-// so judges who are actual moderators see a believable queue.
+// Uses realistic usernames, post titles, and report reasons.
 
 const now = Date.now()
 

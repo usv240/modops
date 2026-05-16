@@ -2,7 +2,7 @@ import type { KVStore } from '@devvit/public-api'
 import type { LockEntry } from '../../types.js'
 import { keys } from '../../store/keys.js'
 import { readJson, writeJson, removeKey } from '../../store/helpers.js'
-import { config } from '../../config.js'
+import { appConfig as config } from '../../config.js'
 import { isOlderThan, nowMs } from '../../utils/time.js'
 
 // Try to claim a review lock on a queue item.

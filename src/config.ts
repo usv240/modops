@@ -1,7 +1,7 @@
 // All thresholds and constants live here.
 // No module hardcodes a value — they all import from this file.
 
-export const config = {
+export const appConfig = {
   locks: {
     // How long a lock stays alive without activity
     ttlMs: 5 * 60 * 1000,

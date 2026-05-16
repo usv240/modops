@@ -2,7 +2,7 @@ import { Devvit, useState } from '@devvit/public-api'
 import { writeJson } from '../../store/helpers.js'
 import { keys }      from '../../store/keys.js'
 import type { AppSettings } from '../../types.js'
-import { config }    from '../../config.js'
+import { appConfig as config } from '../../config.js'
 
 const TZ_OPTIONS = [
   { label: 'UTC−8  Pacific (PST)',    value: '-8'   },
