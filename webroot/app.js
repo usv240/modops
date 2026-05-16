@@ -42,8 +42,21 @@ function extract(raw) {
   return null
 }
 
+function applyTheme(theme) {
+  const dark = theme === 'dark'
+  document.body.classList.toggle('dark',  dark)
+  document.body.classList.toggle('light', !dark)
+}
+
 window.addEventListener('message', (e) => {
-  const msg = extract(e.data)
+  // Handle Devvit theme change (raw, not through extract — it's internal)
+  const raw = e.data
+  if (raw && (raw.type === 'devvit-theme' || raw.type === 'theme')) {
+    applyTheme(raw.theme ?? raw.data?.theme ?? 'light')
+    return
+  }
+
+  const msg = extract(raw)
   if (!msg) return
 
   if (msg.type === 'init') {
@@ -117,6 +130,13 @@ function renderAll() {
   renderContent()
 }
 
+function safeRender(fn) {
+  try { fn() } catch (e) {
+    const el = document.getElementById('content')
+    if (el) el.innerHTML = `<div class="empty"><p>Render error: ${esc(String(e.message || e))}</p><p style="margin-top:8px;font-size:11px;">Try closing and reopening the dashboard.</p></div>`
+  }
+}
+
 function renderHeader() {
   const sub   = S.subredditName
   const title = sub ? `ModOps &nbsp;·&nbsp; r/${esc(sub)}` : 'ModOps'
@@ -170,10 +190,12 @@ function renderOverlay() {
 }
 
 function renderContent() {
-  set('content',
-    currentTab === 'queue' ? queueHtml() :
-    currentTab === 'intel' ? intelHtml() : rulesHtml()
-  )
+  safeRender(() => {
+    set('content',
+      currentTab === 'queue' ? queueHtml() :
+      currentTab === 'intel' ? intelHtml() : rulesHtml()
+    )
+  })
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
@@ -286,13 +308,14 @@ function modmailHtml() {
       <div class="mm-hdr">
         <span style="font-weight:700;flex:1;">Modmail</span>
         <span style="color:${col};font-weight:700;">${count} unread</span>
-        <button class="btn btn-sm" id="b-mail">Open</button>
+        <button class="btn btn-sm" id="b-mail">Open all</button>
       </div>
       ${convos.map(c => `
         <div class="mm-row">
           ${c.isNew ? '<span class="new-tag">NEW</span>' : '<span style="width:29px"></span>'}
-          <span class="mm-subj">${esc(trunc(c.subject, 44))}</span>
+          <span class="mm-subj">${esc(trunc(c.subject, 36))}</span>
           <span class="mm-auth">u/${esc(c.author)}</span>
+          <button class="mm-reply" data-do="reply-mail" data-id="${esc(c.id)}">Reply</button>
         </div>`).join('')}
     </div>`
 }
@@ -404,12 +427,26 @@ document.addEventListener('click', (e) => {
     return
   }
 
-  // Queue actions
+  // Queue actions — animate card out before removing
   const action = t.dataset.do
   const id     = t.dataset.id
-  if (action === 'remove')  { send({ type: 'remove',  postId: id }); return }
-  if (action === 'approve') { send({ type: 'approve', postId: id }); return }
-  if (action === 'view')    { send({ type: 'view',    postId: id }); return }
+
+  if (action === 'remove' || action === 'approve') {
+    const card = t.closest('.card')
+    if (card) {
+      card.classList.add('removing')
+      setTimeout(() => {
+        send({ type: action, postId: id })
+      }, 140)
+    } else {
+      send({ type: action, postId: id })
+    }
+    return
+  }
+  if (action === 'view') { send({ type: 'view', postId: id }); return }
+
+  // Modmail quick-reply
+  if (action === 'reply-mail') { send({ type: 'replyModmail', convoId: id }); return }
 
   // Template add
   if (action === 'add-tpl' && !addingTpl) {

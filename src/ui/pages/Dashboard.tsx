@@ -274,7 +274,6 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
     const template = AUTOMOD_TEMPLATES.find(t => t.id === templateId)
     if (!template) return autoModRuleCount
     if (isDemo) {
-      await new Promise(r => setTimeout(r, 600))
       context.ui.showToast(`"${template.name}" added to AutoMod (demo)`)
       return autoModRuleCount
     }
@@ -332,7 +331,6 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
       switch (msg.type) {
 
         case 'ready':
-          context.ui.showToast('Dashboard connected')
           hook.postMessage({
             type: 'init',
             queue:            queueItems,
@@ -377,6 +375,16 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
           context.ui.navigateTo('https://mod.reddit.com/mail/all')
           break
 
+        case 'replyModmail': {
+          // Navigate directly to the specific conversation for quick reply
+          const convoId = msg.convoId as string
+          const url = convoId
+            ? `https://mod.reddit.com/mail/inprogress/${convoId}`
+            : 'https://mod.reddit.com/mail/all'
+          context.ui.navigateTo(url)
+          break
+        }
+
         case 'addTemplate': {
           const newCount = await handleAddTemplate(msg.templateId as string)
           hook.postMessage({ type: 'templateDone', newCount } as any)
@@ -404,44 +412,78 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
 
   // ─── Render (preview card + open button) ─────────────────────────────────
 
-  const urgentCount = queueItems.filter(q => q.isAttackFlagged || q.trustSignal.level === 'untrusted').length
+  const urgentItems = queueItems.filter(q => q.isAttackFlagged || q.trustSignal.level === 'untrusted')
   const floodCount  = queueItems.filter(q => q.isAttackFlagged).length
+  const previewItems = urgentItems.slice(0, 2)
 
   return (
     <blocks height="tall">
-      <vstack gap="medium" padding="medium" alignment="middle center" grow>
+      <vstack gap="small" padding="medium" grow>
 
-        <vstack gap="none" alignment="middle center">
-          <text size="xlarge" weight="bold">ModOps</text>
-          {subredditName !== ''
-            ? <text size="small" color="neutral-content-weak">r/{subredditName}</text>
-            : <text>{''}</text>
-          }
-        </vstack>
+        {/* Header */}
+        <hstack alignment="middle start">
+          <vstack gap="none" grow>
+            <text size="xlarge" weight="bold">ModOps</text>
+            {subredditName !== ''
+              ? <text size="xsmall" color="neutral-content-weak">r/{subredditName}{isDemo ? '  ·  demo' : ''}</text>
+              : <text>{''}</text>
+            }
+          </vstack>
+        </hstack>
 
-        <vstack gap="small" padding="small" backgroundColor="secondary-background" cornerRadius="medium" alignment="middle start">
-          <hstack gap="small">
-            <text size="small" color="green" weight="bold">{team.length} online</text>
-            <text size="small" color="neutral-content-weak">|</text>
-            <text size="small">{queueItems.length} in queue</text>
-            {floodCount > 0 && (
-              <text size="small" color="red" weight="bold">| FLOOD: {floodCount}</text>
-            )}
-            {modmailCount > 0 && (
-              <text size="small" color="orange" weight="bold">| {modmailCount} modmail</text>
-            )}
-          </hstack>
-          {urgentCount > 0 && (
-            <text size="xsmall" color="red">{urgentCount} urgent item{urgentCount !== 1 ? 's' : ''} need attention</text>
+        {/* Stats bar */}
+        <hstack gap="small" padding="small" backgroundColor="secondary-background" cornerRadius="small" alignment="middle start">
+          <text size="xsmall" color="green" weight="bold">{team.length} online</text>
+          <text size="xsmall" color="neutral-content-weak">|</text>
+          <text size="xsmall">{queueItems.length} in queue</text>
+          {floodCount > 0 && (
+            <text size="xsmall" color="red" weight="bold">| FLOOD: {floodCount}</text>
           )}
-          {isDemo && (
-            <text size="xsmall" color="neutral-content-weak">demo mode</text>
+          {modmailCount > 0 && (
+            <text size="xsmall" color="orange" weight="bold">| {modmailCount} modmail</text>
           )}
-        </vstack>
+        </hstack>
 
-        <button appearance="primary" size="large" onPress={() => webView.mount()}>
-          Open Dashboard
-        </button>
+        {/* Top urgent items preview */}
+        {previewItems.length > 0
+          ? (
+            <vstack gap="small">
+              <text size="xsmall" color="red" weight="bold">
+                URGENT — {urgentItems.length} item{urgentItems.length !== 1 ? 's' : ''} need attention
+              </text>
+              {previewItems.map(item => (
+                <hstack
+                  key={item.postId}
+                  gap="small"
+                  padding="small"
+                  backgroundColor="secondary-background"
+                  cornerRadius="small"
+                  alignment="middle start"
+                >
+                  <text size="xsmall" color="red" weight="bold">
+                    {item.isAttackFlagged ? 'FLOOD' : 'LOW SIG'}
+                  </text>
+                  <text size="xsmall" color="neutral-content" grow>
+                    {truncateTitle(item.title, 48)}
+                  </text>
+                </hstack>
+              ))}
+            </vstack>
+          )
+          : (
+            <vstack gap="none" padding="small" backgroundColor="secondary-background" cornerRadius="small" alignment="middle start">
+              <text size="xsmall" color="green" weight="bold">Queue looks clear</text>
+              <text size="xsmall" color="neutral-content-weak">No urgent items at this time</text>
+            </vstack>
+          )
+        }
+
+        {/* Spacer + open button */}
+        <vstack grow alignment="bottom center">
+          <button appearance="primary" size="large" onPress={() => webView.mount()}>
+            Open Dashboard
+          </button>
+        </vstack>
 
       </vstack>
     </blocks>

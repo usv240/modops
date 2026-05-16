@@ -3,6 +3,7 @@ import { Dashboard } from './ui/pages/Dashboard.js'
 import { onModAction }   from './triggers/onModAction.js'
 import { onReportFiled } from './triggers/onReportFiled.js'
 import { runHourlyJobs } from './triggers/scheduled.js'
+import { bootstrapFromModLog } from './modules/bootstrap/modlog.js'
 
 // ─── Permissions ─────────────────────────────────────────────────────────────
 
@@ -59,10 +60,21 @@ Devvit.addSchedulerJob({
 Devvit.addTrigger({
   event: 'AppInstall',
   onEvent: async (_event, context) => {
-    await context.scheduler.runJob({
-      name: 'hourly',
-      cron: '0 * * * *',
-    })
+    // Start the recurring hourly job
+    await context.scheduler.runJob({ name: 'hourly', cron: '0 * * * *' })
+
+    // Seed historical data from the mod log so features work immediately
+    const sub = await context.reddit.getCurrentSubreddit()
+    await bootstrapFromModLog(context.reddit, context.kvStore, sub.name)
+  },
+})
+
+// Re-bootstrap on upgrade in case the subreddit has grown since install
+Devvit.addTrigger({
+  event: 'AppUpgrade',
+  onEvent: async (_event, context) => {
+    const sub = await context.reddit.getCurrentSubreddit()
+    await bootstrapFromModLog(context.reddit, context.kvStore, sub.name)
   },
 })
 

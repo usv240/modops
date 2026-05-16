@@ -50,7 +50,7 @@ body {
 #tabs { display: flex; align-items: center; gap: 6px; padding: 8px 12px; }
 .tab  { padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border);
         background: var(--surface); cursor: pointer; font-size: 13px; font-weight: 500;
-        color: var(--text); }
+        color: var(--text); transition: background 0.12s, color 0.12s, border-color 0.12s; }
 .tab.on { background: var(--blue); color: #fff; border-color: var(--blue); }
 
 /* ── Buttons ───────────────────────────────────────────── */
@@ -65,9 +65,11 @@ body {
 
 /* ── Cards ─────────────────────────────────────────────── */
 .card { background: var(--surface); border: 1px solid var(--border);
-        border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+        border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;
+        transition: opacity 0.15s ease; }
 .card-urgent  { border-left: 3px solid var(--red); }
 .card-routine { border-left: 3px solid var(--border); }
+.card.removing { opacity: 0; }
 
 /* ── Queue items ───────────────────────────────────────── */
 .badge { font-size: 11px; font-weight: 700; text-transform: uppercase;
@@ -94,10 +96,14 @@ body {
 
 /* ── Modmail ───────────────────────────────────────────── */
 .mm-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.mm-row { display: flex; align-items: center; gap: 6px; padding: 4px 0;
+.mm-row { display: flex; align-items: center; gap: 6px; padding: 5px 0;
           border-top: 1px solid var(--border); font-size: 12px; }
 .mm-subj { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mm-auth { color: var(--weak); font-size: 11px; white-space: nowrap; }
+.mm-auth { color: var(--weak); font-size: 11px; white-space: nowrap; margin-right: 4px; }
+.mm-reply { padding: 2px 8px; font-size: 11px; border: 1px solid var(--border);
+            border-radius: 4px; background: var(--surface); cursor: pointer;
+            color: var(--blue); flex-shrink: 0; transition: background 0.1s; }
+.mm-reply:hover { background: var(--bg); }
 .new-tag { color: var(--orange); font-size: 10px; font-weight: 700;
            background: #fff8e7; padding: 1px 5px; border-radius: 3px; flex-shrink: 0; }
 
@@ -147,6 +153,31 @@ body {
 .gap-icon    { color: var(--orange); font-weight: 700; flex-shrink: 0; }
 .overlay     { background: var(--surface); border: 1px solid var(--border);
                border-radius: 8px; padding: 12px; margin: 8px 12px 0; }
+
+/* ── Dark mode ─────────────────────────────────────────────────────────────── */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:      #1a1a1b;
+    --surface: #272729;
+    --border:  #343536;
+    --text:    #d7dadc;
+    --weak:    #818384;
+  }
+}
+body.dark {
+  --bg:      #1a1a1b;
+  --surface: #272729;
+  --border:  #343536;
+  --text:    #d7dadc;
+  --weak:    #818384;
+}
+body.light {
+  --bg:       #f6f7f8;
+  --surface:  #ffffff;
+  --border:   #edeff1;
+  --text:     #1c1c1c;
+  --weak:     #878a8c;
+}
 </style>
 </head>
 <body>
