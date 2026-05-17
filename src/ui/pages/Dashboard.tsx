@@ -10,13 +10,14 @@ import { getRecentModmail, getModmailUnreadCount } from '../../modules/modmail/r
 import type { ModmailConvo } from '../../modules/modmail/reader.js'
 import { truncateTitle }            from '../../utils/format.js'
 import { getActiveTeam, heartbeat } from '../../modules/modsync/presence.js'
-import { getLock, acquireLock }     from '../../modules/modsync/locks.js'
+import { getLock, acquireLock, getPreventedToday, incrementPreventedToday } from '../../modules/modsync/locks.js'
 import { getHandoffSummary }        from '../../modules/modsync/handoff.js'
 import { getCachedForecast, getWeeksCollected } from '../../modules/surge/analyzer.js'
 import { isAttackFlagged }          from '../../modules/integrity/detection.js'
 import { getQueue, removeFromQueue }         from '../../store/queue.js'
 import { setManualTrust }                     from '../../modules/integrity/scorer.js'
-import { getReasonSignal }                    from '../../modules/integrity/reasonScorer.js'
+import { getReasonSignal, getReasonDigest }  from '../../modules/integrity/reasonScorer.js'
+import type { ReasonSignal }                  from '../../modules/integrity/reasonScorer.js'
 import { readJson, writeJson }                from '../../store/helpers.js'
 import { keys }                               from '../../store/keys.js'
 import type { AppSettings, TrustLevel }       from '../../types.js'
@@ -113,7 +114,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
         postId: entry.postId, title: entry.title,
         authorName: entry.authorName,
         reporterUsername: '', trustSignal,
-        isLocked: lock !== null, lockedBy: lock?.modUsername,
+        isLocked: lock !== null, lockedBy: lock?.modUsername, lockedAt: lock?.lockedAt,
         isAttackFlagged: flagged,
       }
     }))
@@ -123,6 +124,21 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
   const [coverageGaps] = useState<CoverageGap[]>(async () => {
     if (isDemo) return demoCoverageGaps
     return (await readJson<CoverageGap[]>(context.kvStore, keys.coverageGaps())) ?? []
+  })
+
+  const [preventedToday] = useState<number>(async () => {
+    if (isDemo) return 12   // demo: impressive number for judges
+    return await getPreventedToday(context.kvStore)
+  })
+
+  const [reasonDigest] = useState<ReasonSignal[]>(async () => {
+    if (isDemo) return [
+      { reason: 'Spam',           actionRate: 0.91, label: 'High signal',   description: '"Spam" → actioned 91% of the time (21 of 23)',         reportCount: 23 },
+      { reason: 'Harassment',     actionRate: 0.78, label: 'High signal',   description: '"Harassment" → actioned 78% of the time (14 of 18)',    reportCount: 18 },
+      { reason: 'Off-topic',      actionRate: 0.45, label: 'Mixed signal',  description: '"Off-topic" → actioned 45% of the time (9 of 20)',      reportCount: 20 },
+      { reason: 'Misinformation', actionRate: 0.23, label: 'Low signal',    description: '"Misinformation" → actioned 23% of the time (5 of 22)', reportCount: 22 },
+    ]
+    return await getReasonDigest(context.kvStore)
   })
 
   const [weeksCollected] = useState<number>(async () => {
@@ -422,6 +438,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
       const locked = await acquireLock(context.kvStore, item.postId, username)
       if (!locked) {
         context.ui.showToast(`Already being reviewed by u/${item.lockedBy ?? 'another mod'}`)
+        await incrementPreventedToday(context.kvStore).catch(() => { /* non-fatal */ })
         return { queue: queueItems }
       }
       const updated = queueItems.map(q =>
@@ -517,6 +534,8 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
             tzOffset,
             surgeOn:          surgeEnabled,
             initialTab:       pendingTab,
+            preventedToday,
+            reasonDigest,
           } as any)
           // Warm up the realtime channel so navigation works on first click.
           // The channel subscriber needs an active connection before nav messages arrive.

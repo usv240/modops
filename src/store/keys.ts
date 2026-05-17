@@ -27,6 +27,12 @@ export const keys = {
   // Coverage gaps cache
   coverageGaps: ()                 => `coverage:gaps`,
 
+  // Lock collision prevention counter (daily)
+  lockPrevented: (date: string)    => `lock:prevented:${date}`,
+
+  // Reason stats index (tracks all seen reason strings)
+  reasonIndex:  ()                 => `reason:index`,
+
   // App-wide
   settings:     ()                 => `app:settings`,
   installDate:  ()                 => `app:installed_at`,

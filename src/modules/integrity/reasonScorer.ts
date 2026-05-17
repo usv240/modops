@@ -23,8 +23,28 @@ export type ReasonSignal = {
   reportCount: number
 }
 
+async function addToReasonIndex(kv: KVStore, reason: string): Promise<void> {
+  const index = (await readJson<string[]>(kv, keys.reasonIndex())) ?? []
+  if (!index.includes(reason)) {
+    index.push(reason)
+    await writeJson(kv, keys.reasonIndex(), index as unknown as JSONValue)
+  }
+}
+
+// Get top reasons by volume with their reliability stats (for the Intel tab digest)
+export async function getReasonDigest(kv: KVStore): Promise<ReasonSignal[]> {
+  const index = (await readJson<string[]>(kv, keys.reasonIndex())) ?? []
+  if (!index.length) return []
+  const signals = await Promise.all(index.map(r => getReasonSignal(kv, r)))
+  return signals
+    .filter(s => s.reportCount >= 5)
+    .sort((a, b) => b.reportCount - a.reportCount)
+    .slice(0, 6)
+}
+
 // Record a report filed with a given reason
 export async function recordReasonReport(kv: KVStore, reason: string): Promise<void> {
+  await addToReasonIndex(kv, reason)
   const stats = await getReasonStats(kv, reason)
   await writeJson(kv, keys.reasonStats(reason), {
     reason,

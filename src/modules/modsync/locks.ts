@@ -1,9 +1,23 @@
-import type { KVStore } from '@devvit/public-api'
+import type { KVStore, JSONValue } from '@devvit/public-api'
 import type { LockEntry } from '../../types.js'
 import { keys } from '../../store/keys.js'
 import { readJson, writeJson, removeKey } from '../../store/helpers.js'
 import { appConfig as config } from '../../config.js'
 import { isOlderThan, nowMs } from '../../utils/time.js'
+
+function todayDate(): string {
+  return new Date().toISOString().slice(0, 10) // 'YYYY-MM-DD'
+}
+
+export async function incrementPreventedToday(kv: KVStore): Promise<void> {
+  const key     = keys.lockPrevented(todayDate())
+  const current = (await readJson<number>(kv, key)) ?? 0
+  await writeJson(kv, key, (current + 1) as unknown as JSONValue)
+}
+
+export async function getPreventedToday(kv: KVStore): Promise<number> {
+  return (await readJson<number>(kv, keys.lockPrevented(todayDate()))) ?? 0
+}
 
 // Try to claim a review lock on a queue item.
 // Returns false if someone else is actively reviewing it.

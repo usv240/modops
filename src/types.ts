@@ -106,6 +106,7 @@ export type QueueDisplayItem = {
   trustSignal: TrustSignal
   isLocked: boolean
   lockedBy?: string
+  lockedAt?: number        // Unix ms — for "locked 2m ago" display
   isAttackFlagged?: boolean
 }
 

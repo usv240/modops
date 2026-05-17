@@ -216,6 +216,9 @@ function renderStats() {
     `<span class="sep">|</span>`,
     `<span>${cleared} cleared</span>`,
   ]
+  if ((S.preventedToday ?? 0) > 0)
+    parts.push(`<span class="sep">|</span>`,
+      `<span style="color:var(--green);font-weight:600;" title="Duplicate reviews prevented by lock system">${S.preventedToday} prevented</span>`)
   if (session > 0)
     parts.push(`<span class="sep">|</span>`,
       `<span style="color:var(--blue);font-weight:600;">${session} this session</span>`)
@@ -363,7 +366,7 @@ function urgentCard(q) {
       <div class="badge ${flood ? 'badge-flood' : 'badge-lowrep'}">${flood ? 'Flood Detected' : 'Low signal reporter'}</div>
       <div class="q-title">
         <span>${esc(trunc(q.title, 68))}</span>
-        ${q.isLocked ? `<span class="lock-lbl">Locked by ${esc(q.lockedBy || '')}</span>` : ''}
+        ${q.isLocked ? `<span class="lock-lbl">Locked by ${esc(q.lockedBy || '')}${q.lockedAt ? ' · ' + ago(q.lockedAt) : ''}</span>` : ''}
       </div>
       <div class="q-meta">
         <span class="sig ${sigCls(q.trustSignal.level)}">${sigLbl(q.trustSignal.level)}</span>
@@ -393,7 +396,24 @@ function routineCard(q) {
 
 // ── Intel tab ──────────────────────────────────────────────────────────────
 function intelHtml() {
-  return modmailHtml() + surgeHtml() + coverageHtml() + handoffHtml()
+  return modmailHtml() + surgeHtml() + coverageHtml() + reasonDigestHtml() + handoffHtml()
+}
+
+function reasonDigestHtml() {
+  const digest = S.reasonDigest
+  if (!digest || !digest.length) return ''
+  const sigColor = (level) => level === 'High signal' ? 'var(--green)' : level === 'Low signal' ? 'var(--red)' : 'var(--orange)'
+  return `
+    <div class="card">
+      <div style="font-weight:600;font-size:13px;margin-bottom:6px;">Report signal by reason</div>
+      ${digest.map(d => `
+        <div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;border-top:1px solid var(--border);">
+          <span style="color:${sigColor(d.label)};font-weight:700;flex-shrink:0;width:10px;">●</span>
+          <span style="flex:1;">${esc(d.reason)}</span>
+          <span style="color:var(--weak);">${Math.round(d.actionRate * 100)}% actioned</span>
+          <span style="color:${sigColor(d.label)};font-weight:600;font-size:11px;">${esc(d.label)}</span>
+        </div>`).join('')}
+    </div>`
 }
 
 function modmailHtml() {
