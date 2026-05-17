@@ -299,14 +299,33 @@ function settingsHtml() {
 // ── Team ───────────────────────────────────────────────────────────────────
 function teamHtml() {
   if (!S.team.length) return ''
+  const total = S.team.reduce((s, m) => s + m.actionsTaken, 0)
+  const topLoad = total > 0 ? Math.max(...S.team.map(m => m.actionsTaken)) / total : 0
+  const uneven  = S.team.length > 1 && topLoad > 0.6
   return `
     <div class="overlay">
-      ${S.team.map(m => `
-        <div class="team-row">
-          <span class="dot-grn">●</span>
-          <strong>u/${esc(m.username)}</strong>
-          <span style="color:var(--weak);font-size:12px;">${m.currentItem ? 'reviewing' : 'idle'} | ${m.actionsTaken} actions | ${ago(m.lastSeen)}</span>
-        </div>`).join('')}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span style="font-weight:600;font-size:13px;">Online now</span>
+        ${uneven ? `<span style="color:var(--orange);font-size:11px;font-weight:600;">⚠ Uneven load</span>` : ''}
+      </div>
+      ${S.team.map(m => {
+        const pct = total > 0 ? Math.round((m.actionsTaken / total) * 100) : 0
+        const barW = Math.round(pct * 0.8) // max 80px bar
+        return `
+          <div class="team-row">
+            <span class="dot-grn">●</span>
+            <div style="flex:1;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <strong>u/${esc(m.username)}</strong>
+                <span style="color:var(--weak);font-size:11px;">${m.currentItem ? 'reviewing' : 'idle'} · ${ago(m.lastSeen)}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:2px;">
+                <div style="height:4px;width:${barW}px;background:${pct > 60 ? 'var(--orange)' : 'var(--green)'};border-radius:2px;"></div>
+                <span style="color:var(--weak);font-size:11px;">${m.actionsTaken} actions${total > 0 ? ` (${pct}%)` : ''}</span>
+              </div>
+            </div>
+          </div>`
+      }).join('')}
     </div>`
 }
 
@@ -416,6 +435,24 @@ function reasonDigestHtml() {
     </div>`
 }
 
+// Smart modmail triage — classify subject line without needing an API call
+function mmTriage(subject) {
+  const s = (subject || '').toLowerCase()
+  if (s.includes('ban') || s.includes('appeal') || s.includes('unban'))
+    return { label: 'Appeal', color: 'var(--red)' }
+  if (s.includes('remov') || s.includes('delet') || s.includes('taken down') || s.includes('why was my'))
+    return { label: 'Removal', color: 'var(--orange)' }
+  if (s.includes('spam') || s.includes('bot') || s.includes('scam') || s.includes('fake'))
+    return { label: 'Spam', color: 'var(--red)' }
+  if (s.includes('collabo') || s.includes('partner') || s.includes('we run') || s.includes('promo'))
+    return { label: 'Partnership', color: 'var(--blue)' }
+  if (s.includes('harass') || s.includes('threat') || s.includes('hate') || s.includes('doxx'))
+    return { label: 'Safety', color: 'var(--red)' }
+  if (s.includes('question') || s.includes('help') || s.includes('how') || s.includes('why'))
+    return { label: 'Question', color: 'var(--blue)' }
+  return { label: 'General', color: 'var(--weak)' }
+}
+
 function modmailHtml() {
   const { count, convos } = S.modmail
   if (!count && !convos.length)
@@ -428,13 +465,17 @@ function modmailHtml() {
         <span style="color:${col};font-weight:700;">${count} unread</span>
         <button class="btn btn-sm" id="b-mail">Open all</button>
       </div>
-      ${convos.map(c => `
+      ${convos.map(c => {
+        const triage = mmTriage(c.subject)
+        return `
         <div class="mm-row">
           ${c.isNew ? '<span class="new-tag">NEW</span>' : '<span style="width:29px"></span>'}
-          <span class="mm-subj">${esc(trunc(c.subject, 36))}</span>
+          <span class="mm-subj">${esc(trunc(c.subject, 30))}</span>
+          <span style="font-size:10px;font-weight:600;color:${triage.color};flex-shrink:0;">${triage.label}</span>
           <span class="mm-auth">u/${esc(c.author)}</span>
           <button class="mm-reply" data-do="reply-mail" data-id="${esc(c.id)}">Reply</button>
-        </div>`).join('')}
+        </div>`
+      }).join('')}
     </div>`
 }
 
