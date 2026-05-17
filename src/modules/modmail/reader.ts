@@ -3,10 +3,11 @@
 // but exist at runtime. The API probe on Dashboard mount confirms availability.
 
 export type ModmailConvo = {
-  id:      string
-  subject: string
-  author:  string
-  isNew:   boolean
+  id:        string
+  subject:   string
+  author:    string
+  isNew:     boolean
+  triageTag?: string  // AI/rule-based classification: Appeal, Removal, Spam, etc.
 }
 
 // Fetch recent in-progress modmail conversations

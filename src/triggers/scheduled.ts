@@ -1,13 +1,14 @@
 import type { JSONObject, JSONValue } from '@devvit/public-api'
 import type { ScheduledJobEvent, JobContext } from '@devvit/public-api'
 import { cleanStalePresence }                    from '../modules/modsync/presence.js'
-import { cleanExpiredLocks }                     from '../modules/modsync/locks.js'
+import { cleanExpiredLocks, getPreventedToday } from '../modules/modsync/locks.js'
 import { recordHourlyActivity, predictUpcomingSurge } from '../modules/surge/analyzer.js'
 import { shouldAlert, buildAlertMessage }        from '../modules/surge/alerts.js'
 import { getQueue }                              from '../store/queue.js'
 import { readJson, writeJson }                   from '../store/helpers.js'
 import { keys }                                  from '../store/keys.js'
 import type { AppSettings, ActivityBucket, CoverageGap } from '../types.js'
+import { publishNetworkStats }                   from '../modules/network/stats.js'
 
 // Compute top coverage gaps from activity history and cache them
 async function computeCoverageGaps(kv: import('@devvit/public-api').KVStore): Promise<CoverageGap[]> {
@@ -111,5 +112,22 @@ export async function runHourlyJobs(
     } catch {
       // Non-fatal
     }
+  }
+
+  // 5. Publish anonymized stats to the network hub (enables cross-subreddit benchmarking)
+  try {
+    const prevented  = await getPreventedToday(kv)
+    const queue      = await getQueue(kv)
+    const collRate   = queue.length > 0 ? prevented / Math.max(queue.length, 1) : 0
+    const sub        = await context.reddit.getCurrentSubreddit()
+    await publishNetworkStats(
+      context.reddit,
+      sub.id ?? subredditName,
+      collRate,
+      queue.length,
+      (sub as any).subscribersCount ?? 0
+    )
+  } catch {
+    // Non-fatal
   }
 }

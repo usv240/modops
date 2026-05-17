@@ -96,6 +96,10 @@ window.addEventListener('message', (e) => {
   } else if (msg.type === 'openUrl') {
     // Show URL in a dismissible overlay — webview sandbox blocks all external navigation
     if (msg.url) showLinkOverlay(String(msg.url), msg.label ? String(msg.label) : 'Open link')
+  } else if (msg.type === 'aiSummaryLoading') {
+    _aiLoading = true; _aiSummary = ''; renderContent()
+  } else if (msg.type === 'aiSummary') {
+    _aiLoading = false; _aiSummary = String(msg.text || ''); renderContent()
   }
 })
 
@@ -286,6 +290,15 @@ function settingsHtml() {
         <span class="set-lbl">Data mode</span>
         <button class="btn btn-sm" id="demo-tog">${demoMode ? 'Demo — use live data' : 'Live — use demo data'}</button>
       </div>
+      <div class="set-row">
+        <span class="set-lbl">AI (optional)</span>
+        <input id="api-key-inp" type="password" placeholder="sk-ant-… enables AI features"
+          style="font-size:11px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);width:160px;"
+          value="${S.hasApiKey ? '••••••••••••' : ''}" />
+      </div>
+      <div style="font-size:10px;color:var(--weak);padding:2px 0 4px;">
+        Anthropic key — enables AI handoff briefings and modmail triage. Stored securely in Reddit's KV.
+      </div>
       <div class="set-row" style="font-size:11px;color:var(--weak);border-top:none;padding-top:0;">
         Changes take effect after closing and reopening the dashboard.
       </div>
@@ -415,7 +428,31 @@ function routineCard(q) {
 
 // ── Intel tab ──────────────────────────────────────────────────────────────
 function intelHtml() {
-  return modmailHtml() + surgeHtml() + coverageHtml() + reasonDigestHtml() + handoffHtml()
+  return modmailHtml() + surgeHtml() + coverageHtml() + reasonDigestHtml() + networkStatsHtml() + handoffHtml()
+}
+
+function networkStatsHtml() {
+  const n = S.networkStats
+  if (!n || n.subredditCount < 3) return ''
+  const myRate   = S.preventedToday > 0
+    ? Math.round((S.preventedToday / Math.max(S.queue.length + S.preventedToday, 1)) * 100)
+    : null
+  const avgRate  = Math.round(n.avgCollisionRate * 100)
+  const better   = myRate !== null && myRate < avgRate
+  const label    = S.isDemo ? ' (demo)' : ''
+  return `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <span style="font-weight:600;font-size:13px;">Network benchmarks${label}</span>
+        <span style="font-size:10px;color:var(--weak);">${n.subredditCount} subreddits</span>
+      </div>
+      <div style="font-size:12px;color:var(--weak);">
+        ${myRate !== null
+          ? `Your collision rate: <strong style="color:${better ? 'var(--green)' : 'var(--orange)'};">${myRate}%</strong> vs. network avg <strong>${avgRate}%</strong> ${better ? '✓ below average' : '↑ above average'}`
+          : `Network avg collision rate: <strong>${avgRate}%</strong> · Avg queue (small subs): ${Math.round(n.avgQueueSizeSmall)} items`
+        }
+      </div>
+    </div>`
 }
 
 function reasonDigestHtml() {
@@ -508,15 +545,30 @@ function coverageHtml() {
     </div>`
 }
 
+let _aiSummary = ''
+let _aiLoading = false
+
 function handoffHtml() {
   const h = S.handoff
   if (!h || !h.actioned.length)
     return `<div class="card"><span style="color:var(--weak);font-size:12px;">No handoff yet — actions appear here as mods review items.</span></div>`
   const shown    = h.actioned.slice(0, 3)
   const overflow = h.actioned.length - shown.length
+  const aiBadge  = S.hasApiKey ? `<span style="color:var(--blue);font-size:10px;font-weight:600;background:rgba(0,120,255,.1);padding:1px 5px;border-radius:3px;">✦ AI</span>` : ''
+  const aiBlock  = S.hasApiKey
+    ? (_aiLoading
+        ? `<div style="font-size:11px;color:var(--weak);padding:4px 0;">✦ Generating briefing…</div>`
+        : _aiSummary
+          ? `<div style="font-size:12px;color:var(--text);background:rgba(0,120,255,.06);border-left:2px solid var(--blue);padding:6px 8px;margin:6px 0;border-radius:0 4px 4px 0;">${esc(_aiSummary)}</div>`
+          : `<div style="padding:4px 0;"><button class="btn btn-sm" id="b-ai-briefing">✦ Generate AI briefing</button></div>`)
+    : ''
   return `
     <div class="card">
-      <div style="font-weight:600;font-size:13px;margin-bottom:4px;">Since ${ago(h.since)} — ${h.actioned.length} action${h.actioned.length !== 1 ? 's' : ''} taken</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+        <span style="font-weight:600;font-size:13px;flex:1;">Since ${ago(h.since)} — ${h.actioned.length} action${h.actioned.length !== 1 ? 's' : ''} taken</span>
+        ${aiBadge}
+      </div>
+      ${aiBlock}
       ${shown.map(a => `
         <div class="hf-row">
           <span class="hf-res" style="color:${a.action === 'removed' ? 'var(--red)' : a.action === 'approved' ? 'var(--green)' : 'var(--weak)'}">
@@ -751,13 +803,19 @@ document.addEventListener('click', (e) => {
   if (t.id === 'b-settings') { showSettings = !showSettings; renderHeader(); renderOverlay(); return }
   if (t.id === 'b-team')     { showTeam = !showTeam; renderHeader(); renderOverlay(); return }
   if (t.id === 'b-mail') { send({ type: 'openModmail' }); return }
+  if (t.id === 'b-ai-briefing') {
+    _aiLoading = true; _aiSummary = ''; renderContent()
+    send({ type: 'aiHandoffSummary' }); return
+  }
 
   // Settings
   if (t.id === 'surge-tog')  { surgeOn = !surgeOn; renderOverlay(); return }
   if (t.id === 'demo-tog')   { demoMode = !demoMode; renderOverlay(); return }
   if (t.id === 'set-cancel') { showSettings = false; renderHeader(); renderOverlay(); return }
   if (t.id === 'set-save') {
-    send({ type: 'saveSettings', timezone: TZ[tzIdx].v, surgeOn, demoMode })
+    const apiKeyInp = document.getElementById('api-key-inp')
+    const apiKey = apiKeyInp && apiKeyInp.value !== '••••••••••••' ? apiKeyInp.value.trim() : ''
+    send({ type: 'saveSettings', timezone: TZ[tzIdx].v, surgeOn, demoMode, apiKey })
     showSettings = false
     renderHeader()
     renderOverlay()

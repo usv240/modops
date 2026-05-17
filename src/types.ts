@@ -131,4 +131,15 @@ export type AppSettings = {
   surgeLeadTimeHours: number
   demoMode: boolean
   timezoneOffsetHours: number  // UTC offset, e.g. -5 for EST, +5.5 for IST
+  anthropicApiKey?: string     // Optional — enables AI features (handoff summary, modmail triage)
+}
+
+// ─── Network Stats (cross-subreddit benchmarking) ─────────────────────────────
+
+export type NetworkStats = {
+  subredditCount: number          // how many subs have contributed stats
+  avgCollisionRate: number        // average % of lock collisions across network
+  avgQueueSizeSmall: number       // avg queue for subs < 100k members
+  avgQueueSizeLarge: number       // avg queue for subs > 100k members
+  updatedAt: number               // Unix ms
 }

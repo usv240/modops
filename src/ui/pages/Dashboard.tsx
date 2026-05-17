@@ -20,9 +20,11 @@ import { getReasonSignal, getReasonDigest }  from '../../modules/integrity/reaso
 import type { ReasonSignal }                  from '../../modules/integrity/reasonScorer.js'
 import { readJson, writeJson }                from '../../store/helpers.js'
 import { keys }                               from '../../store/keys.js'
-import type { AppSettings, TrustLevel }       from '../../types.js'
+import type { AppSettings, TrustLevel, NetworkStats } from '../../types.js'
 import { getUserNotes, addUserNote }          from '../../modules/usernotes/store.js'
 import { REMOVAL_REASONS, getReasonById }    from '../../modules/removal/reasons.js'
+import { generateHandoffBriefing, classifyModmail } from '../../modules/ai/claude.js'
+import { readNetworkStats, publishNetworkStats }    from '../../modules/network/stats.js'
 
 const DEFAULT_DEMO = config.demo.enabled
 
@@ -46,6 +48,19 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
   const [isDemo] = useState<boolean>(async () => {
     const s = await readJson<AppSettings>(context.kvStore, keys.settings())
     return s?.demoMode ?? DEFAULT_DEMO
+  })
+
+  const [hasApiKey] = useState<boolean>(async () => {
+    const s = await readJson<AppSettings>(context.kvStore, keys.settings())
+    return !!(s?.anthropicApiKey?.trim())
+  })
+
+  const [networkStats] = useState<NetworkStats | null>(async () => {
+    if (isDemo) return {
+      subredditCount: 47, avgCollisionRate: 0.23,
+      avgQueueSizeSmall: 8, avgQueueSizeLarge: 31, updatedAt: Date.now(),
+    }
+    try { return await readNetworkStats(context.reddit) } catch { return null }
   })
 
   const [subredditName] = useState<string>(async () => {
@@ -167,8 +182,19 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
   const [modmailConvos] = useState<ModmailConvo[]>(async () => {
     if (isDemo) return demoModmail
     try {
-      const sub = await context.reddit.getCurrentSubreddit()
-      return await getRecentModmail(context.reddit, sub.name, 3)
+      const sub   = await context.reddit.getCurrentSubreddit()
+      const convos = await getRecentModmail(context.reddit, sub.name, 3)
+      // If AI key is set, classify modmail subjects for smart triage
+      if (hasApiKey) {
+        const s = await readJson<AppSettings>(context.kvStore, keys.settings())
+        const apiKey = s?.anthropicApiKey ?? ''
+        if (apiKey) {
+          await Promise.all(convos.map(async c => {
+            c.triageTag = await classifyModmail(c.subject, apiKey)
+          }))
+        }
+      }
+      return convos
     } catch { return [] }
   })
 
@@ -536,6 +562,8 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
             initialTab:       pendingTab,
             preventedToday,
             reasonDigest,
+            hasApiKey,
+            networkStats,
           } as any)
           // Warm up the realtime channel so navigation works on first click.
           // The channel subscriber needs an active connection before nav messages arrive.
@@ -623,7 +651,8 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
           break
         }
 
-        case 'saveSettings':
+        case 'saveSettings': {
+          const existing = await readJson<AppSettings>(context.kvStore, keys.settings())
           await writeJson(context.kvStore, keys.settings(), {
             trustGreenThreshold: config.trust.greenThreshold,
             trustRedThreshold:   config.trust.redThreshold,
@@ -631,9 +660,23 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
             surgeLeadTimeHours:  2,
             demoMode:            msg.demoMode as boolean,
             timezoneOffsetHours: msg.timezone as number,
+            anthropicApiKey:     (msg.apiKey as string)?.trim() || existing?.anthropicApiKey || '',
           })
           context.ui.showToast('Settings saved — reload to apply')
           break
+        }
+
+        case 'aiHandoffSummary': {
+          const h = await getHandoffSummary(context.kvStore)
+          if (!h?.actioned.length) { hook.postMessage({ type: 'aiSummary', text: 'No recent actions to summarize.' } as any); break }
+          const s = await readJson<AppSettings>(context.kvStore, keys.settings())
+          const key = s?.anthropicApiKey ?? ''
+          if (!key) { hook.postMessage({ type: 'aiSummary', text: '' } as any); break }
+          hook.postMessage({ type: 'aiSummaryLoading' } as any)
+          const text = await generateHandoffBriefing(h, key)
+          hook.postMessage({ type: 'aiSummary', text } as any)
+          break
+        }
 
         case 'close':
           webView.unmount()
