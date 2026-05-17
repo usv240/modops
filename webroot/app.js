@@ -7,7 +7,13 @@ let showSettings = false
 let showTeam     = false
 let tzIdx        = 4
 let surgeOn      = true
+let demoMode     = false   // local settings copy — toggled before save
 let addingTpl    = null
+let notesModal   = null  // { username, postId, notes }
+
+const sessionStats = { removed: 0, approved: 0 }
+const noteCounts   = {}   // username → cached note count from last fetch
+let   _lastDataAt  = Date.now()
 
 const TZ = [
   { l: 'UTC-8 Pacific',   v: -8   },
@@ -60,20 +66,36 @@ window.addEventListener('message', (e) => {
   if (!msg) return
 
   if (msg.type === 'init') {
-    _initDone = true
+    _initDone   = true
+    _lastDataAt = Date.now()
     S = msg
     const savedTz = TZ.findIndex(t => t.v === (S.tzOffset || 0))
-    tzIdx = savedTz >= 0 ? savedTz : 4
-    surgeOn = S.surgeOn !== false
+    tzIdx    = savedTz >= 0 ? savedTz : 4
+    surgeOn  = S.surgeOn !== false
+    demoMode = S.isDemo === true
+    // Navigate to the tab the user clicked in the preview card
+    if (S.initialTab && ['queue','intel','rules'].includes(S.initialTab)) {
+      currentTab = S.initialTab
+    }
     renderAll()
+    startTimers()
   } else if (msg.type === 'queueUpdate') {
-    if (S) { S.queue = msg.queue; renderContent() }
+    _lastDataAt = Date.now()
+    if (S) { S.queue = msg.queue; renderContent(); renderTabs() }
   } else if (msg.type === 'teamUpdate') {
+    _lastDataAt = Date.now()
     if (S) { S.team = msg.team; renderHeader(); renderStats() }
   } else if (msg.type === 'templateDone') {
     addingTpl = null
     if (S && msg.newCount !== undefined) S.autoModRuleCount = msg.newCount
     renderContent()
+  } else if (msg.type === 'usernotesData') {
+    const notes = msg.notes || []
+    noteCounts[msg.username] = notes.length
+    showNotesModal(msg.username, msg.postId || '', notes)
+  } else if (msg.type === 'openUrl') {
+    // Show URL in a dismissible overlay — webview sandbox blocks all external navigation
+    if (msg.url) showLinkOverlay(String(msg.url), msg.label ? String(msg.label) : 'Open link')
   }
 })
 
@@ -121,6 +143,36 @@ function set(id, html) {
   if (el) el.innerHTML = html
 }
 
+// ── Toast system ───────────────────────────────────────────────────────────
+function showToast(msg, type) {
+  const zone = document.getElementById('toast-zone')
+  if (!zone) return
+  const el = document.createElement('div')
+  el.className = `toast toast-${type || 'info'}`
+  el.textContent = msg
+  zone.appendChild(el)
+  setTimeout(() => el.classList.add('fading'), 2300)
+  setTimeout(() => { if (el.parentNode) el.remove() }, 2650)
+}
+
+// ── Auto-refresh & live indicator ──────────────────────────────────────────
+let _timersStarted = false
+
+function startTimers() {
+  if (_timersStarted) return
+  _timersStarted = true
+
+  // Refresh queue every 60 seconds
+  setInterval(() => {
+    if (_initDone) send({ type: 'refreshQueue' })
+  }, 60000)
+
+  // Tick the live indicator every 20 seconds (no server call)
+  setInterval(() => {
+    if (_initDone && S) renderStats()
+  }, 20000)
+}
+
 // ── Render ─────────────────────────────────────────────────────────────────
 function renderAll() {
   renderHeader()
@@ -151,23 +203,36 @@ function renderHeader() {
 }
 
 function renderStats() {
-  const actions = S.team.reduce((s, m) => s + m.actionsTaken, 0)
-  const cleared = S.handoff ? S.handoff.actioned.length : 0
-  const floods  = S.queue.filter(q => q.isAttackFlagged).length
-  const mail    = S.modmail.count
-  const parts   = [
+  const actions  = S.team.reduce((s, m) => s + m.actionsTaken, 0)
+  const cleared  = S.handoff ? S.handoff.actioned.length : 0
+  const floods   = S.queue.filter(q => q.isAttackFlagged).length
+  const mail     = S.modmail.count
+  const session  = sessionStats.removed + sessionStats.approved
+
+  const parts = [
     `<span style="color:var(--green);font-weight:600;">${S.team.length} online</span>`,
     `<span class="sep">|</span>`,
     `<span>${actions} actions today</span>`,
     `<span class="sep">|</span>`,
     `<span>${cleared} cleared</span>`,
   ]
+  if (session > 0)
+    parts.push(`<span class="sep">|</span>`,
+      `<span style="color:var(--blue);font-weight:600;">${session} this session</span>`)
   if (floods > 0)
     parts.push(`<span class="sep">|</span>`,
       `<span style="color:var(--red);font-weight:700;">FLOOD: ${floods} alert${floods !== 1 ? 's' : ''}</span>`)
   if (mail > 0)
     parts.push(`<span class="sep">|</span>`,
       `<span style="color:${mail > 10 ? 'var(--red)' : 'var(--orange)'};font-weight:700;">${mail} modmail</span>`)
+
+  // Live indicator — shows how fresh the data is
+  const ageSec  = Math.floor((Date.now() - _lastDataAt) / 1000)
+  const liveStr = ageSec < 90
+    ? '<span style="color:var(--green);font-size:11px;">● Live</span>'
+    : `<span style="color:var(--weak);font-size:11px;">${Math.floor(ageSec/60)}m ago</span>`
+  parts.push(`<span class="sep">|</span>`, liveStr)
+
   set('stats', parts.join(''))
 }
 
@@ -200,17 +265,15 @@ function renderContent() {
 
 // ── Settings ───────────────────────────────────────────────────────────────
 function settingsHtml() {
-  const tz = TZ[tzIdx] || TZ[4]
+  const tzOptions = TZ.map((t, i) =>
+    `<option value="${i}"${i === tzIdx ? ' selected' : ''}>${esc(t.l)}</option>`
+  ).join('')
   return `
     <div class="overlay">
-      <div style="font-weight:700;margin-bottom:6px;">Settings</div>
+      <div style="font-weight:700;margin-bottom:4px;">Settings</div>
       <div class="set-row">
         <span class="set-lbl">Timezone</span>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <button class="btn btn-sm" id="tz-p">Prev</button>
-          <span class="set-val">${esc(tz.l)}</span>
-          <button class="btn btn-sm" id="tz-n">Next</button>
-        </div>
+        <select id="tz-sel" class="tz-select">${tzOptions}</select>
       </div>
       <div class="set-row">
         <span class="set-lbl">Surge alerts</span>
@@ -218,9 +281,12 @@ function settingsHtml() {
       </div>
       <div class="set-row">
         <span class="set-lbl">Data mode</span>
-        <span class="set-val">${S.isDemo ? 'Demo' : 'Live'}</span>
+        <button class="btn btn-sm" id="demo-tog">${demoMode ? 'Demo — use live data' : 'Live — use demo data'}</button>
       </div>
-      <div style="display:flex;gap:8px;margin-top:10px;">
+      <div class="set-row" style="font-size:11px;color:var(--weak);border-top:none;padding-top:0;">
+        Changes take effect after closing and reopening the dashboard.
+      </div>
+      <div style="display:flex;gap:8px;margin-top:6px;">
         <button class="btn btn-pri btn-sm" id="set-save">Save</button>
         <button class="btn btn-sm" id="set-cancel">Cancel</button>
       </div>
@@ -251,44 +317,76 @@ function queueHtml() {
 
   const urgent  = S.queue.filter(q => q.isAttackFlagged || q.trustSignal.level === 'untrusted')
   const routine = S.queue.filter(q => !q.isAttackFlagged && q.trustSignal.level !== 'untrusted')
-  return urgent.map(urgentCard).join('') + routine.map(routineCard).join('')
+
+  // Gestalt grouping — explicit section headers make the priority system obvious
+  let html = ''
+  if (urgent.length) {
+    html += `<div class="q-section q-section-urgent">
+      Needs immediate attention
+      <span class="q-section-count">${urgent.length} item${urgent.length !== 1 ? 's' : ''}</span>
+    </div>`
+    html += urgent.map(urgentCard).join('')
+  }
+  if (routine.length) {
+    html += `<div class="q-section q-section-routine">
+      For review
+      <span class="q-section-count">${routine.length} item${routine.length !== 1 ? 's' : ''}</span>
+    </div>`
+    html += routine.map(routineCard).join('')
+  }
+  return html
 }
 
-function actionBtns(postId) {
+function actionBtns(postId, authorName) {
+  // Remove separated from Approve/View by a divider (error prevention — Fitts's Law)
   return `
     <div class="q-acts">
-      <button class="btn btn-sm" style="color:var(--red)"   data-do="remove"  data-id="${esc(postId)}">Remove</button>
+      <button class="btn btn-sm btn-remove" data-do="open-remove" data-id="${esc(postId)}" data-author="${esc(authorName || '')}">Remove</button>
+      <div class="act-sep"></div>
       <button class="btn btn-sm" style="color:var(--green)" data-do="approve" data-id="${esc(postId)}">Approve</button>
       <button class="btn btn-sm" style="color:var(--blue)"  data-do="view"    data-id="${esc(postId)}">View</button>
     </div>`
 }
 
+function authorLink(username, postId) {
+  if (!username) return ''
+  const n = noteCounts[username]
+  const badge = n > 0 ? ` <em class="note-count">[${n}]</em>` : ''
+  return `<span class="q-author" data-do="show-notes" data-user="${esc(username)}" data-pid="${esc(postId)}">u/${esc(username)}${badge}</span>`
+}
+
 function urgentCard(q) {
-  const flood = q.isAttackFlagged
+  const flood  = q.isAttackFlagged
+  const author = authorLink(q.authorName, q.postId)
   return `
     <div class="card card-urgent">
       <div class="badge ${flood ? 'badge-flood' : 'badge-lowrep'}">${flood ? 'Flood Detected' : 'Low signal reporter'}</div>
       <div class="q-title">
-        <span>${esc(trunc(q.title, 62))}</span>
+        <span>${esc(trunc(q.title, 68))}</span>
         ${q.isLocked ? `<span class="lock-lbl">Locked by ${esc(q.lockedBy || '')}</span>` : ''}
       </div>
       <div class="q-meta">
         <span class="sig ${sigCls(q.trustSignal.level)}">${sigLbl(q.trustSignal.level)}</span>
         <span class="q-reason">${esc(trunc(q.trustSignal.reason, 52))}</span>
-        ${q.isLocked ? '' : actionBtns(q.postId)}
+        ${author}
       </div>
+      ${q.isLocked ? '' : `<div style="margin-top:6px;">${actionBtns(q.postId, q.authorName)}</div>`}
     </div>`
 }
 
 function routineCard(q) {
+  const author = authorLink(q.authorName, q.postId)
   return `
     <div class="card card-routine">
       <div class="q-row">
         <span class="sig ${sigCls(q.trustSignal.level)}">${sigLbl(q.trustSignal.level)}</span>
-        <span class="q-name">${esc(trunc(q.title, 46))}</span>
+        <div class="q-col">
+          <span class="q-name">${esc(trunc(q.title, 48))}</span>
+          ${author}
+        </div>
         ${q.isLocked
           ? `<span class="lock-lbl">Locked by ${esc(q.lockedBy || '')}</span>`
-          : actionBtns(q.postId)}
+          : actionBtns(q.postId, q.authorName)}
       </div>
     </div>`
 }
@@ -340,15 +438,12 @@ function coverageHtml() {
   const gaps = S.coverageGaps
   if (!gaps || !gaps.length) {
     const p = Math.min(100, Math.round((S.weeksCollected / 8) * 100))
-    return p >= 100 ? '' : `<div class="collecting">Coverage Gap Analysis — collecting baseline (${p}% of 8 weeks)</div>`
+    return p >= 100 ? '' : `<div class="collecting">Peak Traffic Analysis — collecting baseline (${p}% of 8 weeks)</div>`
   }
   return `
     <div class="card">
-      <div style="font-weight:600;font-size:13px;margin-bottom:6px;">Schedule gaps (8 weeks of data)</div>
-      <div class="gap-row">
-        <span class="gap-icon">!</span>
-        <span>${esc(gaps[0].label)}</span>
-      </div>
+      <div style="font-weight:600;font-size:13px;margin-bottom:6px;">Peak traffic windows (${S.weeksCollected >= 8 ? '8' : S.weeksCollected}+ weeks of data)</div>
+      ${gaps.map(g => `<div class="gap-row"><span class="gap-icon">!</span><span>${esc(g.label)}</span></div>`).join('')}
     </div>`
 }
 
@@ -414,7 +509,101 @@ function rulesHtml() {
   `
 }
 
+// ── Link overlay (fallback when Devvit sandbox blocks navigation) ──────────
+function showLinkOverlay(url, label) {
+  const existing = document.getElementById('link-overlay')
+  if (existing) existing.remove()
+
+  const el = document.createElement('div')
+  el.id = 'link-overlay'
+  el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:300;display:flex;align-items:center;justify-content:center;'
+  el.innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:20px;width:min(400px,90vw);font-size:13px;">
+      <div style="font-weight:700;margin-bottom:8px;">${esc(label)}</div>
+      <div style="font-size:12px;color:var(--weak);margin-bottom:6px;">Open this URL in a new tab:</div>
+      <div id="lo-url" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;word-break:break-all;font-size:11px;font-family:monospace;user-select:all;cursor:text;margin-bottom:12px;">${esc(url)}</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="lo-copy" class="btn btn-pri btn-sm">Copy URL</button>
+        <button id="lo-close" class="btn btn-sm">Close</button>
+      </div>
+    </div>`
+  document.body.appendChild(el)
+
+  el.querySelector('#lo-copy').addEventListener('click', function() {
+    const btn = this
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => {
+        btn.textContent = 'Copied!'
+        showToast('URL copied to clipboard', 'ok')
+        setTimeout(() => { btn.textContent = 'Copy URL' }, 2000)
+      }).catch(() => selectFallback())
+    } else {
+      selectFallback()
+    }
+    function selectFallback() {
+      const box = el.querySelector('#lo-url')
+      const r = document.createRange()
+      r.selectNodeContents(box)
+      const sel = window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(r)
+      showToast('Text selected — press Ctrl+C to copy', 'info')
+    }
+  })
+
+  el.querySelector('#lo-close').addEventListener('click', () => el.remove())
+  el.addEventListener('click', (e) => { if (e.target === el) el.remove() })
+}
+
+// ── Usernotes modal ────────────────────────────────────────────────────────
+const NOTE_COLORS = {
+  warning: 'var(--orange)', spam: 'var(--red)', abusive: 'var(--red)',
+  helpful: 'var(--green)',  info: 'var(--blue)',
+}
+
+function notesModalHtml() {
+  const { username, postId, notes } = notesModal
+  const rows = notes.length
+    ? notes.map(n => `
+        <div class="note-row">
+          <span class="note-badge" style="color:${NOTE_COLORS[n.type] || 'var(--weak)'};">${esc(n.type)}</span>
+          <span class="note-text">${esc(n.text)}</span>
+          <span class="note-time">${ago(n.at)} · u/${esc(n.mod)}</span>
+        </div>`).join('')
+    : `<div class="note-empty">No notes yet for this user.</div>`
+  return `
+    <div class="modal-card">
+      <div class="modal-ttl">Usernotes — u/${esc(username)}</div>
+      ${rows}
+      <div class="modal-footer">
+        <button class="btn btn-pri btn-sm" data-do="add-note-modal">Add note</button>
+        <button class="btn btn-sm" id="notes-close">Close</button>
+      </div>
+    </div>`
+}
+
+function showNotesModal(username, postId, notes) {
+  notesModal = { username, postId, notes }
+  const el = document.getElementById('notes-modal')
+  el.innerHTML = notesModalHtml()
+  el.style.display = 'flex'
+}
+
+function closeNotesModal() {
+  notesModal = null
+  const el = document.getElementById('notes-modal')
+  el.style.display = 'none'
+  el.innerHTML = ''
+}
+
 // ── Events ─────────────────────────────────────────────────────────────────
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'tz-sel') {
+    tzIdx = parseInt(e.target.value, 10)
+    // no re-render needed — value already shown by the select element itself
+  }
+})
+
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-tab],[data-do],[id]')
   if (!t) return
@@ -427,26 +616,61 @@ document.addEventListener('click', (e) => {
     return
   }
 
-  // Queue actions — animate card out before removing
+  // Usernotes modal close
+  if (t.id === 'notes-close') { closeNotesModal(); return }
+
+  // Queue actions
   const action = t.dataset.do
   const id     = t.dataset.id
 
-  if (action === 'remove' || action === 'approve') {
+  // Open removal reason form
+  if (action === 'open-remove') {
+    sessionStats.removed++
+    showToast('Opening removal form...', 'info')
+    renderStats()
+    send({ type: 'openRemoveReason', postId: id, authorName: t.dataset.author || '' })
+    return
+  }
+
+  // Show usernotes for author
+  if (action === 'show-notes') {
+    showToast('Loading notes...', 'info')
+    send({ type: 'getUsernotes', username: t.dataset.user, postId: t.dataset.pid || '' })
+    return
+  }
+
+  // Add note from inside modal
+  if (action === 'add-note-modal') {
+    if (!notesModal) return
+    showToast('Opening note form...', 'info')
+    send({ type: 'addUsernote', username: notesModal.username, postId: notesModal.postId || '' })
+    return
+  }
+
+  // Approve — animate card out, show toast
+  if (action === 'approve') {
+    sessionStats.approved++
+    showToast('Post approved', 'ok')
+    renderStats()
     const card = t.closest('.card')
     if (card) {
       card.classList.add('removing')
-      setTimeout(() => {
-        send({ type: action, postId: id })
-      }, 140)
+      setTimeout(() => { send({ type: 'approve', postId: id }) }, 140)
     } else {
-      send({ type: action, postId: id })
+      send({ type: 'approve', postId: id })
     }
     return
   }
-  if (action === 'view') { send({ type: 'view', postId: id }); return }
+  if (action === 'view') {
+    showToast('Opening post...', 'info')
+    send({ type: 'view', postId: id }) // acquires lock + server handles navigation
+    return
+  }
 
-  // Modmail quick-reply
-  if (action === 'reply-mail') { send({ type: 'replyModmail', convoId: id }); return }
+  if (action === 'reply-mail') {
+    send({ type: 'replyModmail', convoId: id })
+    return
+  }
 
   // Template add
   if (action === 'add-tpl' && !addingTpl) {
@@ -465,15 +689,14 @@ document.addEventListener('click', (e) => {
   if (t.id === 'b-close')    { send({ type: 'close' }); return }
   if (t.id === 'b-settings') { showSettings = !showSettings; renderHeader(); renderOverlay(); return }
   if (t.id === 'b-team')     { showTeam = !showTeam; renderHeader(); renderOverlay(); return }
-  if (t.id === 'b-mail')     { send({ type: 'openModmail' }); return }
+  if (t.id === 'b-mail') { send({ type: 'openModmail' }); return }
 
   // Settings
-  if (t.id === 'tz-p')       { tzIdx = Math.max(0, tzIdx - 1); renderOverlay(); return }
-  if (t.id === 'tz-n')       { tzIdx = Math.min(TZ.length - 1, tzIdx + 1); renderOverlay(); return }
   if (t.id === 'surge-tog')  { surgeOn = !surgeOn; renderOverlay(); return }
+  if (t.id === 'demo-tog')   { demoMode = !demoMode; renderOverlay(); return }
   if (t.id === 'set-cancel') { showSettings = false; renderHeader(); renderOverlay(); return }
   if (t.id === 'set-save') {
-    send({ type: 'saveSettings', timezone: TZ[tzIdx].v, surgeOn, demoMode: S.isDemo })
+    send({ type: 'saveSettings', timezone: TZ[tzIdx].v, surgeOn, demoMode })
     showSettings = false
     renderHeader()
     renderOverlay()

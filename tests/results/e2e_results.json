@@ -1,0 +1,525 @@
+{
+  "runAt": "2026-05-16T16:12:48.164Z",
+  "summary": {
+    "total": 72,
+    "passed": 72,
+    "failed": 0,
+    "durationMs": 27
+  },
+  "results": [
+    {
+      "suite": "Queue Management",
+      "name": "empty queue returns []",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "add first item",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "duplicate report bumps count, does not duplicate entry",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "second report fills missing authorName",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "new items prepended (newest first in raw queue)",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "remove item from queue",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Queue Management",
+      "name": "remove non-existent item is safe",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "priority sort: attack-flagged items first",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "priority sort: untrusted before neutral before trusted",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Queue Management",
+      "name": "priority sort: higher report count wins within same trust tier",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "7 reports → no flood",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "8th report triggers flood",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "flood flag written to KV after threshold",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "isAttackFlagged returns false for clean post",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "reports on different posts do not cross-contaminate",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "old reports (> 10 min) are excluded from window",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "15 reports in window → flood with correct count",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Flood Detection (8-in-10-min rule)",
+      "name": "flood threshold is exactly 8, not 7",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "fresh reason → neutral (insufficient data)",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "< 5 reports always → neutral regardless of action rate",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "10 reports, 9 actioned → High signal",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "10 reports, 2 actioned → Low signal",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "boundary at 0.7: exactly 7/10 actioned → High signal",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "boundary: 6/10 actioned → Mixed signal",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "boundary: 4/10 actioned → Mixed signal (>= 0.4)",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "boundary: 3/10 actioned → Low signal (< 0.4)",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "description string includes count and percentage",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Trust Signal & Reason Scoring",
+      "name": "different reasons have independent scores",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Usernotes",
+      "name": "unknown user returns empty array",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Usernotes",
+      "name": "add note and retrieve it",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Usernotes",
+      "name": "notes are prepended (newest first)",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Usernotes",
+      "name": "notes capped at 50 entries",
+      "status": "pass",
+      "ms": 3
+    },
+    {
+      "suite": "Usernotes",
+      "name": "different users have independent notes",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Usernotes",
+      "name": "username sliced at 60 chars for KV key",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Usernotes",
+      "name": "all valid note types are stored correctly",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Lock System",
+      "name": "getLock returns null for unlocked post",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Lock System",
+      "name": "first mod acquires lock successfully",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Lock System",
+      "name": "lock contains correct metadata",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Lock System",
+      "name": "second mod cannot acquire same lock",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Lock System",
+      "name": "same mod can re-acquire own lock (refresh)",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Lock System",
+      "name": "released lock can be acquired by another mod",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Lock System",
+      "name": "expired lock (> 5 min) is treated as unlocked",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Lock System",
+      "name": "expired lock can be reacquired",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Handoff Log",
+      "name": "fresh handoff is null",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Handoff Log",
+      "name": "record one action and retrieve it",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Handoff Log",
+      "name": "actions prepended (newest first)",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Handoff Log",
+      "name": "handoff log capped at 50 entries",
+      "status": "pass",
+      "ms": 3
+    },
+    {
+      "suite": "Handoff Log",
+      "name": "pending count updates",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Handoff Log",
+      "name": "pending count is independent of actioned list",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "no data → no prediction",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "insufficient data points (< 3) → no prediction",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "3+ data points with high ratio → prediction fires",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "ratio 3.5–4.9 → HIGH severity",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "ratio >= 5 → CRITICAL severity",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "low ratio (< 2.5) → no prediction",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "rolling average converges correctly",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Surge Prediction",
+      "name": "confidence scales with data points",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Full Report Flow (E2E Integration)",
+      "name": "complete single report lifecycle",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Full Report Flow (E2E Integration)",
+      "name": "coordinated flood scenario: 8 reports → flood flag + queue priority",
+      "status": "pass",
+      "ms": 1
+    },
+    {
+      "suite": "Full Report Flow (E2E Integration)",
+      "name": "concurrent mod review: lock contention resolves correctly",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Full Report Flow (E2E Integration)",
+      "name": "usernote + removal flow: full Toolbox workflow",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Live Data Simulation & KV Performance",
+      "name": "simulates 1000 reports/day — measures total KV ops",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Live Data Simulation & KV Performance",
+      "name": "simulates dashboard load: 20 queue items, 3 mods online",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Live Data Simulation & KV Performance",
+      "name": "simulates 5 concurrent mods — lock contention rate",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Live Data Simulation & KV Performance",
+      "name": "simulates surge: 8 weeks of data, peak Friday evening",
+      "status": "pass",
+      "ms": 4
+    },
+    {
+      "suite": "Live Data Simulation & KV Performance",
+      "name": "reason scorer after 1000 reports: accuracy and performance",
+      "status": "pass",
+      "ms": 3
+    },
+    {
+      "suite": "Webview Message Protocol",
+      "name": "init message has all required fields",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Webview Message Protocol",
+      "name": "queueDisplayItem trust signal levels are valid",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Webview Message Protocol",
+      "name": "note type → display color mapping is complete",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Webview Message Protocol",
+      "name": "trust signal → CSS class mapping is complete",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Webview Message Protocol",
+      "name": "webview message types cover all expected actions",
+      "status": "pass",
+      "ms": 0
+    },
+    {
+      "suite": "Webview Message Protocol",
+      "name": "demo seed data passes structure validation",
+      "status": "pass",
+      "ms": 1
+    }
+  ],
+  "kvOpsAnalysis": {
+    "perActionCosts": [
+      {
+        "label": "addToQueue (new item)",
+        "reads": 1,
+        "writes": 1,
+        "total": 2
+      },
+      {
+        "label": "addToQueue (duplicate)",
+        "reads": 1,
+        "writes": 1,
+        "total": 2
+      },
+      {
+        "label": "removeFromQueue",
+        "reads": 1,
+        "writes": 1,
+        "total": 2
+      },
+      {
+        "label": "recordAndCheckFlood (fresh)",
+        "reads": 1,
+        "writes": 1,
+        "total": 2
+      },
+      {
+        "label": "getUserNotes (empty)",
+        "reads": 1,
+        "writes": 0,
+        "total": 1
+      },
+      {
+        "label": "addUserNote (1st note)",
+        "reads": 1,
+        "writes": 1,
+        "total": 2
+      },
+      {
+        "label": "acquireLock (new)",
+        "reads": 2,
+        "writes": 1,
+        "total": 3
+      },
+      {
+        "label": "getLock (exists)",
+        "reads": 1,
+        "writes": 0,
+        "total": 1
+      }
+    ],
+    "liveDataProjections": {
+      "avgOpsPerReport": 6,
+      "projected1kDayOps": 6000,
+      "dashboardLoadOps": 62,
+      "lockAcquires": 8,
+      "lockRejections": 32,
+      "contentionRate": 80,
+      "surgeTest": {
+        "severity": "high",
+        "ratio": 4,
+        "confidence": 14
+      }
+    },
+    "subredditSizing": [
+      {
+        "size": "Small (1k WAU)",
+        "reportsPerDay": 50,
+        "kvOpsPerDay": 300
+      },
+      {
+        "size": "Medium (50k WAU)",
+        "reportsPerDay": 500,
+        "kvOpsPerDay": 3000
+      },
+      {
+        "size": "Large (500k WAU)",
+        "reportsPerDay": 5000,
+        "kvOpsPerDay": 30000
+      }
+    ]
+  }
+}

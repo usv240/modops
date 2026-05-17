@@ -3,3 +3,9 @@ node_modules/
 *.local
 dist/
 .devvit/
+docs/
+STATUS.md
+POSTING
+*.plan
+*.ideas
+

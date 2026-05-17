@@ -93,18 +93,32 @@ export type QueueEntry = {
   title: string
   addedAt: number
   reportCount: number
-  reason?: string   // primary report reason — used for per-reason reliability scoring
+  reason?: string      // primary report reason — used for per-reason reliability scoring
+  authorName?: string  // post author username — used for usernotes and ban
 }
 
 // Unified display type used by both demo and live queue rendering
 export type QueueDisplayItem = {
   postId: string
   title: string
+  authorName?: string
   reporterUsername: string
   trustSignal: TrustSignal
   isLocked: boolean
   lockedBy?: string
   isAttackFlagged?: boolean
+}
+
+// ─── Usernotes ────────────────────────────────────────────────────────────────
+
+export type UserNoteType = 'warning' | 'spam' | 'abusive' | 'helpful' | 'info'
+
+export type UserNote = {
+  text:   string
+  mod:    string
+  at:     number   // Unix ms
+  postId: string
+  type:   UserNoteType
 }
 
 // ─── App Settings ─────────────────────────────────────────────────────────────

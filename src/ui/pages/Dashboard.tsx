@@ -20,6 +20,8 @@ import { getReasonSignal }                    from '../../modules/integrity/reas
 import { readJson, writeJson }                from '../../store/helpers.js'
 import { keys }                               from '../../store/keys.js'
 import type { AppSettings, TrustLevel }       from '../../types.js'
+import { getUserNotes, addUserNote }          from '../../modules/usernotes/store.js'
+import { REMOVAL_REASONS, getReasonById }    from '../../modules/removal/reasons.js'
 
 const DEFAULT_DEMO = config.demo.enabled
 
@@ -82,7 +84,9 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
         const listing = await context.reddit.getNewPosts({ subredditName: sub.name, limit: 25 })
         for await (const post of listing) {
           if (!seenIds.has(post.id) && !seenIds.has(`t3_${post.id}`)) {
-            raw.push({ postId: post.id, title: post.title, addedAt: post.createdAt.getTime(), reportCount: 0 })
+            // Skip the app's own dashboard posts (created on install/upgrade by the app account)
+            if (post.title === 'ModOps Dashboard') continue
+            raw.push({ postId: post.id, title: post.title, addedAt: post.createdAt.getTime(), reportCount: 0, authorName: post.authorName ?? undefined })
             seenIds.add(post.id)
           }
         }
@@ -107,6 +111,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
       }
       return {
         postId: entry.postId, title: entry.title,
+        authorName: entry.authorName,
         reporterUsername: '', trustSignal,
         isLocked: lock !== null, lockedBy: lock?.modUsername,
         isAttackFlagged: flagged,
@@ -117,7 +122,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
 
   const [coverageGaps] = useState<CoverageGap[]>(async () => {
     if (isDemo) return demoCoverageGaps
-    return []
+    return (await readJson<CoverageGap[]>(context.kvStore, keys.coverageGaps())) ?? []
   })
 
   const [weeksCollected] = useState<number>(async () => {
@@ -174,6 +179,35 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
     return null
   })
 
+  // ─── Modmail navigation ───────────────────────────────────────────────────
+  // navigateTo only works in form submit handlers (not webView.onMessage or useChannel).
+  // We store the target URL in state, unmount the webview, show the form,
+  // and call navigateTo in the submit handler — the only context where it works.
+
+  const [pendingNavUrl, setPendingNavUrl] = useState<string>('')
+
+  const mailNavForm = useForm(
+    {
+      title:       'Open Reddit Modmail',
+      description: 'Tap Open to go to mod.reddit.com',
+      fields:      [],
+      acceptLabel: 'Open',
+    },
+    async () => {
+      const url = pendingNavUrl
+      if (!url) return
+      // browser-lite worker lacks URL.canParse (added Chrome 120 / Nov 2023).
+      // UIClient.navigateTo calls URL.canParse internally — polyfill it so the
+      // SDK code doesn't throw before it can queue the navigation effect.
+      if (typeof (URL as any).canParse !== 'function') {
+        ;(URL as any).canParse = (u: string) => {
+          try { new URL(u); return true } catch { return false }
+        }
+      }
+      try { context.ui.navigateTo(url) } catch { /* non-fatal */ }
+    }
+  )
+
   // ─── Flag reporter form ───────────────────────────────────────────────────
 
   const flagReporterForm = useForm(
@@ -197,6 +231,139 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
       if (!username) return
       if (!isDemo) await setManualTrust(context.kvStore, username, trusted)
       context.ui.showToast(`u/${username} marked as ${trusted ? 'trusted' : 'untrusted'}`)
+    }
+  )
+
+  // ─── Removal reason form ─────────────────────────────────────────────────
+
+  const [removalTarget, setRemovalTarget] = useState<{ postId: string; authorName: string } | null>(null)
+
+  const removeReasonForm = useForm(
+    {
+      title:       'Remove post',
+      description: 'Choose a removal reason. The user will be notified by private message.',
+      fields: [
+        {
+          name:        'reason',
+          label:       'Removal reason',
+          type:        'select' as const,
+          options:     REMOVAL_REASONS.map(r => ({ label: r.label, value: r.id })),
+          multiSelect: false,
+          required:    true,
+        },
+        {
+          name:         'customMessage',
+          label:        'Custom message (leave blank to use the template)',
+          type:         'paragraph' as const,
+        },
+        {
+          name:         'notifyUser',
+          label:        'Send removal reason to user via DM',
+          type:         'boolean' as const,
+          defaultValue: true,
+        },
+        {
+          name:         'banUser',
+          label:        'Permanently ban this user',
+          type:         'boolean' as const,
+          defaultValue: false,
+        },
+      ],
+    },
+    async (values) => {
+      const target = removalTarget
+      if (!target) return
+
+      const reasonId  = ((values.reason as string[]) ?? [])[0] ?? 'rules'
+      const reason    = getReasonById(reasonId)
+      const custom    = ((values.customMessage as string) ?? '').trim()
+      const message   = custom || (reason?.message ?? '')
+      const notify    = values.notifyUser as boolean
+      const ban       = values.banUser as boolean
+
+      const item = queueItems.find(q => q.postId === target.postId)
+      if (item) {
+        const updated = await handleRemove(item)
+        webView.postMessage({ type: 'queueUpdate', queue: updated } as any)
+      }
+
+      if (notify && message && target.authorName && !isDemo) {
+        try {
+          const sub = await context.reddit.getCurrentSubreddit()
+          await context.reddit.sendPrivateMessage({
+            to:      target.authorName,
+            subject: `About your post in r/${sub.name}`,
+            text:    message,
+          })
+        } catch { /* non-fatal — message send failure doesn't block removal */ }
+      }
+
+      if (ban && target.authorName && !isDemo) {
+        try {
+          const sub = await context.reddit.getCurrentSubreddit()
+          await context.reddit.banUser({
+            subredditName: sub.name,
+            username:      target.authorName,
+            reason:        reason?.label ?? 'Rule violation',
+            message:       message,
+            duration:      0,
+          })
+          context.ui.showToast(`u/${target.authorName} banned`)
+        } catch { context.ui.showToast('Ban failed — check mod permissions') }
+      } else if (isDemo && ban) {
+        context.ui.showToast(`u/${target.authorName ?? 'user'} would be banned (demo)`)
+      }
+
+      setRemovalTarget(null)
+    }
+  )
+
+  // ─── Usernote form ────────────────────────────────────────────────────────
+
+  const [noteTarget, setNoteTarget] = useState<{ username: string; postId: string } | null>(null)
+
+  const addNoteForm = useForm(
+    {
+      title:  'Add user note',
+      fields: [
+        {
+          name:        'type',
+          label:       'Note type',
+          type:        'select' as const,
+          options: [
+            { label: 'Warning',  value: 'warning'  },
+            { label: 'Spam',     value: 'spam'      },
+            { label: 'Abusive',  value: 'abusive'   },
+            { label: 'Helpful',  value: 'helpful'   },
+            { label: 'Info',     value: 'info'      },
+          ],
+          multiSelect: false,
+          required:    true,
+        },
+        {
+          name:     'text',
+          label:    'Note text',
+          type:     'paragraph' as const,
+          required: true,
+        },
+      ],
+    },
+    async (values) => {
+      const target = noteTarget
+      if (!target) return
+
+      const noteType = (((values.type as string[]) ?? [])[0] ?? 'info') as 'warning' | 'spam' | 'abusive' | 'helpful' | 'info'
+      const text = (values.text as string ?? '').trim()
+      if (!text) return
+
+      const user = await context.reddit.getCurrentUser()
+      const updated = await addUserNote(context.kvStore, target.username, {
+        text, mod: user?.username ?? 'mod', postId: target.postId, type: noteType,
+      })
+
+      context.ui.showToast(`Note added for u/${target.username}`)
+      webView.postMessage({ type: 'usernotesData', username: target.username, notes: updated } as any)
+      setNoteTarget(null)
     }
   )
 
@@ -244,10 +411,10 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
     return updated
   }
 
-  async function handleView(item: QueueDisplayItem): Promise<QueueDisplayItem[]> {
+  async function handleView(item: QueueDisplayItem): Promise<{ queue: QueueDisplayItem[]; url?: string }> {
     if (isDemo) {
       context.ui.showToast('Opening post for review...')
-      return queueItems
+      return { queue: queueItems }
     }
     try {
       const user = await context.reddit.getCurrentUser()
@@ -255,18 +422,17 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
       const locked = await acquireLock(context.kvStore, item.postId, username)
       if (!locked) {
         context.ui.showToast(`Already being reviewed by u/${item.lockedBy ?? 'another mod'}`)
-        return queueItems
+        return { queue: queueItems }
       }
       const updated = queueItems.map(q =>
         q.postId === item.postId ? { ...q, isLocked: true, lockedBy: username } : q
       )
       setQueueItems(updated)
       const shortId = item.postId.startsWith('t3_') ? item.postId.slice(3) : item.postId
-      context.ui.navigateTo(`https://www.reddit.com/comments/${shortId}`)
-      return updated
+      return { queue: updated, url: `https://www.reddit.com/comments/${shortId}` }
     } catch {
       context.ui.showToast('Could not open post')
-      return queueItems
+      return { queue: queueItems }
     }
   }
 
@@ -300,8 +466,12 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
 
   const channel = useChannel({
     name: 'modops_updates',
+    onSubscribed: () => {
+      webView.postMessage({ type: 'channelReady' } as any)
+    },
     onMessage: (raw) => {
       const msg = raw as { type: string; data: unknown }
+      if (msg.type === 'ping') return  // channel warm-up, no-op
       if (msg.type === 'presence') {
         const updated = msg.data as PresenceEntry[]
         setTeam(updated)
@@ -346,12 +516,44 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
             weeksCollected,
             tzOffset,
             surgeOn:          surgeEnabled,
+            initialTab:       pendingTab,
           } as any)
+          // Warm up the realtime channel so navigation works on first click.
+          // The channel subscriber needs an active connection before nav messages arrive.
+          try { await context.realtime.send('modops_updates', { type: 'ping' } as any) } catch { /* non-fatal */ }
+          break
+
+        case 'refreshQueue':
+          // Heartbeat — re-send current queue so the live indicator stays green
+          hook.postMessage({ type: 'queueUpdate', queue: queueItems } as any)
           break
 
         case 'remove': {
           const item = queueItems.find(q => q.postId === msg.postId as string)
           if (item) hook.postMessage({ type: 'queueUpdate', queue: await handleRemove(item) } as any)
+          break
+        }
+
+        case 'openRemoveReason': {
+          const postId     = msg.postId as string
+          const authorName = (msg.authorName as string) ?? ''
+          setRemovalTarget({ postId, authorName })
+          context.ui.showForm(removeReasonForm)
+          break
+        }
+
+        case 'getUsernotes': {
+          const username = msg.username as string
+          const notes = await getUserNotes(context.kvStore, username)
+          hook.postMessage({ type: 'usernotesData', username, notes } as any)
+          break
+        }
+
+        case 'addUsernote': {
+          const uname = msg.username as string
+          const pid   = (msg.postId as string) ?? ''
+          setNoteTarget({ username: uname, postId: pid })
+          context.ui.showForm(addNoteForm)
           break
         }
 
@@ -363,7 +565,14 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
 
         case 'view': {
           const item = queueItems.find(q => q.postId === msg.postId as string)
-          if (item) { const q = await handleView(item); hook.postMessage({ type: 'queueUpdate', queue: q } as any) }
+          if (item) {
+            const { queue, url } = await handleView(item)
+            hook.postMessage({ type: 'queueUpdate', queue } as any)
+            if (url) {
+              try { context.ui.navigateTo(url) } catch { /* no-op */ }
+              hook.postMessage({ type: 'openUrl', url, label: 'View post on Reddit' } as any)
+            }
+          }
           break
         }
 
@@ -371,17 +580,23 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
           context.ui.showForm(flagReporterForm)
           break
 
-        case 'openModmail':
-          context.ui.navigateTo('https://mod.reddit.com/mail/all')
+        case 'openModmail': {
+          const mailUrl = 'https://mod.reddit.com/mail/all'
+          console.log('[ModOps] openModmail: setting pendingNavUrl =', mailUrl)
+          setPendingNavUrl(mailUrl)
+          hook.unmount()
+          context.ui.showForm(mailNavForm)
           break
+        }
 
         case 'replyModmail': {
-          // Navigate directly to the specific conversation for quick reply
           const convoId = msg.convoId as string
-          const url = convoId
+          const replyUrl = convoId
             ? `https://mod.reddit.com/mail/inprogress/${convoId}`
             : 'https://mod.reddit.com/mail/all'
-          context.ui.navigateTo(url)
+          setPendingNavUrl(replyUrl)
+          hook.unmount()
+          context.ui.showForm(mailNavForm)
           break
         }
 
@@ -412,9 +627,16 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
 
   // ─── Render (preview card + open button) ─────────────────────────────────
 
-  const urgentItems = queueItems.filter(q => q.isAttackFlagged || q.trustSignal.level === 'untrusted')
-  const floodCount  = queueItems.filter(q => q.isAttackFlagged).length
-  const previewItems = urgentItems.slice(0, 2)
+  const urgentItems  = queueItems.filter(q => q.isAttackFlagged || q.trustSignal.level === 'untrusted')
+  const routineItems = queueItems.filter(q => !q.isAttackFlagged && q.trustSignal.level !== 'untrusted')
+  const floodCount   = queueItems.filter(q => q.isAttackFlagged).length
+  const showUrgent   = urgentItems.slice(0, 2)
+  const showRoutine  = routineItems.slice(0, 3)
+  const overflow     = Math.max(0, queueItems.length - showUrgent.length - showRoutine.length)
+
+  // Track which tab the preview row click should open to
+  const [pendingTab, setPendingTab] = useState<string>('queue')
+  const openTo = (tab: string) => { setPendingTab(tab); webView.mount() }
 
   return (
     <blocks height="tall">
@@ -424,63 +646,97 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
         <hstack alignment="middle start">
           <vstack gap="none" grow>
             <text size="xlarge" weight="bold">ModOps</text>
-            {subredditName !== ''
-              ? <text size="xsmall" color="neutral-content-weak">r/{subredditName}{isDemo ? '  ·  demo' : ''}</text>
-              : <text>{''}</text>
-            }
+            <text size="xsmall" color="neutral-content-weak">
+              {subredditName ? `r/${subredditName}${isDemo ? '  ·  demo' : ''}` : 'Real-time mod operations dashboard'}
+            </text>
           </vstack>
         </hstack>
 
-        {/* Stats bar */}
-        <hstack gap="small" padding="small" backgroundColor="secondary-background" cornerRadius="small" alignment="middle start">
+        {/* Stats bar — clickable, opens dashboard to queue */}
+        <hstack gap="small" padding="small" backgroundColor="secondary-background"
+          cornerRadius="small" alignment="middle start" onPress={() => openTo('queue')}>
           <text size="xsmall" color="green" weight="bold">{team.length} online</text>
-          <text size="xsmall" color="neutral-content-weak">|</text>
+          <text size="xsmall" color="neutral-content-weak">·</text>
           <text size="xsmall">{queueItems.length} in queue</text>
           {floodCount > 0 && (
-            <text size="xsmall" color="red" weight="bold">| FLOOD: {floodCount}</text>
+            <text size="xsmall" color="red" weight="bold">  · FLOOD: {floodCount}</text>
           )}
           {modmailCount > 0 && (
-            <text size="xsmall" color="orange" weight="bold">| {modmailCount} modmail</text>
+            <text size="xsmall" color="orange" weight="bold">  · {modmailCount} modmail</text>
           )}
         </hstack>
 
-        {/* Top urgent items preview */}
-        {previewItems.length > 0
-          ? (
-            <vstack gap="small">
-              <text size="xsmall" color="red" weight="bold">
-                URGENT — {urgentItems.length} item{urgentItems.length !== 1 ? 's' : ''} need attention
-              </text>
-              {previewItems.map(item => (
-                <hstack
-                  key={item.postId}
-                  gap="small"
-                  padding="small"
-                  backgroundColor="secondary-background"
-                  cornerRadius="small"
-                  alignment="middle start"
-                >
-                  <text size="xsmall" color="red" weight="bold">
-                    {item.isAttackFlagged ? 'FLOOD' : 'LOW SIG'}
-                  </text>
-                  <text size="xsmall" color="neutral-content" grow>
-                    {truncateTitle(item.title, 48)}
-                  </text>
-                </hstack>
-              ))}
-            </vstack>
-          )
-          : (
-            <vstack gap="none" padding="small" backgroundColor="secondary-background" cornerRadius="small" alignment="middle start">
-              <text size="xsmall" color="green" weight="bold">Queue looks clear</text>
-              <text size="xsmall" color="neutral-content-weak">No urgent items at this time</text>
-            </vstack>
-          )
-        }
+        {/* Urgent section — each row opens Queue tab */}
+        {urgentItems.length > 0 ? (
+          <vstack gap="small">
+            <text size="xsmall" color="red" weight="bold">
+              URGENT — {urgentItems.length} item{urgentItems.length !== 1 ? 's' : ''} need attention
+            </text>
+            {showUrgent.map(item => (
+              <hstack key={item.postId} gap="small" padding="small"
+                backgroundColor="secondary-background" cornerRadius="small" alignment="middle start"
+                onPress={() => openTo('queue')}>
+                <text size="xsmall" color={item.isAttackFlagged ? 'red' : 'orange'} weight="bold">
+                  {item.isAttackFlagged ? 'FLOOD' : 'LOW SIG'}
+                </text>
+                <text size="xsmall" color="neutral-content" grow>
+                  {truncateTitle(item.title, 44)}
+                </text>
+              </hstack>
+            ))}
+          </vstack>
+        ) : (
+          <hstack gap="small" padding="small" backgroundColor="secondary-background"
+            cornerRadius="small" alignment="middle start" onPress={() => openTo('queue')}>
+            <text size="xsmall" color="green" weight="bold">No urgent items</text>
+            <text size="xsmall" color="neutral-content-weak">Queue looks healthy</text>
+          </hstack>
+        )}
 
-        {/* Spacer + open button */}
+        {/* Routine queue preview — opens Queue tab */}
+        {showRoutine.length > 0 && (
+          <vstack gap="small">
+            <text size="xsmall" color="neutral-content-weak" weight="bold">
+              For review — {routineItems.length} item{routineItems.length !== 1 ? 's' : ''}
+            </text>
+            {showRoutine.map(item => (
+              <hstack key={item.postId} gap="small" padding="small"
+                backgroundColor="secondary-background" cornerRadius="small" alignment="middle start"
+                onPress={() => openTo('queue')}>
+                <text size="xsmall"
+                  color={item.trustSignal.level === 'trusted' ? 'green' : 'neutral-content-weak'}
+                  weight="bold">
+                  {item.trustSignal.level === 'trusted' ? 'HIGH' : 'MIX'}
+                </text>
+                <text size="xsmall" color="neutral-content" grow>
+                  {truncateTitle(item.title, 48)}
+                </text>
+              </hstack>
+            ))}
+            {overflow > 0 && (
+              <text size="xsmall" color="neutral-content-weak">
+                +{overflow} more — open dashboard to review
+              </text>
+            )}
+          </vstack>
+        )}
+
+        {/* Surge alert — opens Intel tab directly */}
+        {surge && surge.severity !== 'low' && (
+          <hstack gap="small" padding="small" backgroundColor="secondary-background"
+            cornerRadius="small" alignment="middle start" onPress={() => openTo('intel')}>
+            <text size="xsmall" color="orange" weight="bold">
+              {surge.severity === 'critical' ? '[CRITICAL]' : '[HIGH]'}
+            </text>
+            <text size="xsmall" color="neutral-content" grow>
+              {truncateTitle(surge.message, 52)}
+            </text>
+          </hstack>
+        )}
+
+        {/* Open button anchored to bottom */}
         <vstack grow alignment="bottom center">
-          <button appearance="primary" size="large" onPress={() => webView.mount()}>
+          <button appearance="primary" size="large" onPress={() => openTo('queue')}>
             Open Dashboard
           </button>
         </vstack>

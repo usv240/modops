@@ -8,15 +8,17 @@ export async function addToQueue(
   kv: KVStore,
   postId: string,
   title: string,
-  reason?: string
+  reason?: string,
+  authorName?: string
 ): Promise<void> {
   const queue = await getQueue(kv)
   const idx = queue.findIndex(q => q.postId === postId)
   if (idx >= 0) {
     queue[idx].reportCount++
-    // Keep first reason recorded — it's the primary signal
+    // Fill in authorName if we didn't have it before
+    if (authorName && !queue[idx].authorName) queue[idx].authorName = authorName
   } else {
-    queue.unshift({ postId, title, addedAt: nowMs(), reportCount: 1, reason })
+    queue.unshift({ postId, title, addedAt: nowMs(), reportCount: 1, reason, authorName })
   }
   await writeJson(kv, keys.queue(), queue as unknown as JSONValue)
 }

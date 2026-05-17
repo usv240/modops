@@ -17,6 +17,7 @@ export const demoQueue: QueueDisplayItem[] = [
     // Attack-flagged spam burst — highest urgency
     postId: 'post_001',
     title:  'CRYPTO PRESALE — 1000x potential!! Join our Telegram: t.me/cryptopump2026',
+    authorName: 'cryptopump_bot99',
     reporterUsername: '',
     trustSignal: {
       level:       'untrusted',
@@ -31,6 +32,7 @@ export const demoQueue: QueueDisplayItem[] = [
     // Low-trust reporter flagging a borderline post
     postId: 'post_002',
     title:  'Hot take: the entire moderation team here is corrupt and should resign immediately',
+    authorName: 'throwaway_ranting',
     reporterUsername: '',
     trustSignal: {
       level:       'untrusted',
@@ -45,6 +47,7 @@ export const demoQueue: QueueDisplayItem[] = [
     // High-trust reporter — genuine rule violation, act first
     postId: 'post_003',
     title:  '[Repost] Same user posted this exact link 4 times in the past 24 hours',
+    authorName: 'repeat_poster_22',
     reporterUsername: '',
     trustSignal: {
       level:       'trusted',
@@ -58,6 +61,7 @@ export const demoQueue: QueueDisplayItem[] = [
     // Neutral — new reporter, not enough history yet
     postId: 'post_004',
     title:  'Does anyone know if it\'s against the rules to share affiliate links in comments?',
+    authorName: 'newish_user_2024',
     reporterUsername: '',
     trustSignal: {
       level:       'neutral',
@@ -72,6 +76,7 @@ export const demoQueue: QueueDisplayItem[] = [
     // High-trust reporter, clear harassment
     postId: 'post_005',
     title:  'User in the comments is doxxing another member — full address posted',
+    authorName: 'doxxer_acct',
     reporterUsername: '',
     trustSignal: {
       level:       'trusted',
@@ -85,6 +90,7 @@ export const demoQueue: QueueDisplayItem[] = [
     // Borderline — mixed signal reason
     postId: 'post_006',
     title:  'My honest 6-month review of the product everyone here recommends [not sponsored]',
+    authorName: 'honest_reviewer',
     reporterUsername: '',
     trustSignal: {
       level:       'neutral',
@@ -123,7 +129,7 @@ export const demoCoverageGaps: CoverageGap[] = [
     dayOfWeek:    5,
     hour:         20,
     avgQueueLoad: 4.2,
-    label:        'Friday 8:00 PM — 4x normal volume, historically low mod coverage',
+    label:        'Friday 8:00 PM — 4x normal volume, historically high load',
   },
   {
     dayOfWeek:    0,

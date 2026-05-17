@@ -71,6 +71,16 @@ body {
 .card-routine { border-left: 3px solid var(--border); }
 .card.removing { opacity: 0; }
 
+/* ── Queue section headers (Gestalt grouping) ──────────── */
+.q-section       { font-size: 11px; font-weight: 700; text-transform: uppercase;
+                   letter-spacing: 0.6px; padding: 10px 2px 5px;
+                   border-bottom: 1px solid var(--border);
+                   margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.q-section-count { font-size: 11px; font-weight: 400; color: var(--weak);
+                   text-transform: none; letter-spacing: 0; }
+.q-section-urgent { color: var(--red); border-color: rgba(217,48,37,0.2); }
+.q-section-routine { color: var(--weak); margin-top: 6px; }
+
 /* ── Queue items ───────────────────────────────────────── */
 .badge { font-size: 11px; font-weight: 700; text-transform: uppercase;
          letter-spacing: .3px; margin-bottom: 4px; }
@@ -79,10 +89,17 @@ body {
 
 .q-title { font-size: 13px; font-weight: 600; margin: 4px 0;
            display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.q-meta  { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.q-meta  { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .q-reason { color: var(--weak); font-size: 12px; flex: 1;
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.q-acts  { display: flex; gap: 4px; flex-shrink: 0; }
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Action buttons — Fitts's Law: Remove separated from safe actions */
+.q-acts     { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.act-sep    { width: 1px; height: 14px; background: var(--border); flex-shrink: 0; }
+/* Remove is destructive — distinct style (error prevention heuristic) */
+.btn-remove { color: var(--red) !important; border-color: rgba(217,48,37,0.35) !important; }
+.btn-remove:hover { background: rgba(217,48,37,0.08) !important; }
+
 .q-row   { display: flex; align-items: center; gap: 8px; }
 .q-row .q-name { font-size: 13px; flex: 1;
                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -114,6 +131,9 @@ body {
 .surge-mod  { background: var(--bg); border: 1px solid var(--border); }
 .surge-ttl  { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .surge-sub  { font-size: 12px; color: var(--weak); }
+/* Dark mode: hardcoded light backgrounds become invisible — use dark amber/red instead */
+body.dark .surge-hi   { background: #2d2100; border-color: #f59e0b; }
+body.dark .surge-crit { background: #2d0a0a; border-color: var(--red); }
 
 /* ── Handoff ───────────────────────────────────────────── */
 .hf-row { display: flex; align-items: center; gap: 6px; padding: 4px 0;
@@ -139,6 +159,10 @@ body {
             padding: 6px 0; font-size: 13px; border-top: 1px solid var(--border); }
 .set-lbl  { color: var(--weak); }
 .set-val  { font-size: 12px; font-weight: 600; }
+.tz-select { font-size: 12px; font-family: inherit; padding: 4px 8px;
+             border: 1px solid var(--border); border-radius: 4px;
+             background: var(--surface); color: var(--text); cursor: pointer;
+             max-width: 160px; }
 
 /* ── Misc ──────────────────────────────────────────────── */
 .empty       { text-align: center; padding: 40px 20px; color: var(--weak); }
@@ -154,6 +178,54 @@ body {
 .overlay     { background: var(--surface); border: 1px solid var(--border);
                border-radius: 8px; padding: 12px; margin: 8px 12px 0; }
 
+/* ── Queue author link ─────────────────────────────────── */
+.q-author { font-size: 11px; color: var(--blue); cursor: pointer;
+            text-decoration: underline; white-space: nowrap; flex-shrink: 0; }
+.q-author:hover { opacity: 0.75; }
+.q-col    { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+
+/* ── Usernotes modal ───────────────────────────────────── */
+#notes-modal  { position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+                align-items: center; justify-content: center; z-index: 100; }
+.modal-card   { background: var(--surface); border: 1px solid var(--border);
+                border-radius: 10px; padding: 16px; width: min(420px, 92vw);
+                max-height: 72vh; overflow-y: auto; }
+.modal-ttl    { font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+.note-row     { display: flex; align-items: flex-start; gap: 6px; padding: 7px 0;
+                border-top: 1px solid var(--border); font-size: 12px; }
+.note-badge   { font-size: 10px; font-weight: 700; text-transform: uppercase;
+                flex-shrink: 0; padding-top: 1px; min-width: 48px; }
+.note-text    { flex: 1; line-height: 1.4; }
+.note-time    { color: var(--weak); flex-shrink: 0; white-space: nowrap; font-size: 11px; }
+.note-empty   { color: var(--weak); font-size: 12px; text-align: center; padding: 20px 0; }
+.modal-footer { display: flex; gap: 8px; margin-top: 12px; padding-top: 10px;
+                border-top: 1px solid var(--border); }
+
+/* ── Skeleton loading ──────────────────────────────────── */
+.skel-card { background: var(--surface); border: 1px solid var(--border);
+             border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+.skel-line { background: linear-gradient(90deg, var(--border) 25%, var(--bg) 50%, var(--border) 75%);
+             background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite;
+             border-radius: 3px; }
+@keyframes shimmer { 0%{background-position:200% center} 100%{background-position:-200% center} }
+.skel-pill { border-radius: 20px; }
+
+/* ── Toast notifications ───────────────────────────────── */
+#toast-zone { position: fixed; bottom: 14px; right: 14px; z-index: 200;
+              display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+              pointer-events: none; }
+.toast { background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+         padding: 7px 14px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.14);
+         animation: toast-in 0.18s ease; max-width: 240px; }
+.toast-ok   { border-left: 3px solid var(--green); }
+.toast-err  { border-left: 3px solid var(--red);   }
+.toast-info { border-left: 3px solid var(--blue);  }
+.toast.fading { opacity: 0; transition: opacity 0.28s ease; }
+@keyframes toast-in { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+/* ── Note count badge on author link ───────────────────── */
+.note-count { font-size: 10px; color: var(--weak); font-style: normal; }
+
 /* ── Dark mode ─────────────────────────────────────────────────────────────── */
 @media (prefers-color-scheme: dark) {
   :root {
@@ -163,6 +235,8 @@ body {
     --text:    #d7dadc;
     --weak:    #818384;
   }
+  .surge-hi   { background: #2d2100; border-color: #f59e0b; }
+  .surge-crit { background: #2d0a0a; border-color: #d93025; }
 }
 body.dark {
   --bg:      #1a1a1b;
@@ -182,12 +256,40 @@ body.light {
 </head>
 <body>
 <div id="shell">
-  <div id="header"  class="fixed"></div>
-  <div id="stats"   class="fixed"></div>
-  <div id="tabs"    class="fixed"></div>
+  <div id="header" class="fixed" style="padding:8px 12px;">
+    <span class="title">ModOps</span>
+  </div>
+  <div id="stats" class="fixed" style="padding:6px 12px;">
+    <div class="skel-line" style="width:180px;height:10px;border-radius:3px;"></div>
+  </div>
+  <div id="tabs" class="fixed" style="padding:8px 12px;display:flex;gap:6px;">
+    <div class="skel-line skel-pill" style="width:84px;height:28px;"></div>
+    <div class="skel-line skel-pill" style="width:52px;height:28px;"></div>
+    <div class="skel-line skel-pill" style="width:52px;height:28px;"></div>
+  </div>
   <div id="overlay-zone"></div>
-  <div id="content"><div class="empty"><p>Loading...</p></div></div>
+  <div id="content" style="padding:10px 12px;">
+    <div class="skel-card">
+      <div class="skel-line" style="width:28%;height:11px;margin-bottom:9px;"></div>
+      <div class="skel-line" style="width:80%;height:14px;margin-bottom:7px;"></div>
+      <div class="skel-line" style="width:54%;height:11px;"></div>
+    </div>
+    <div class="skel-card">
+      <div class="skel-line" style="width:86%;height:14px;margin-bottom:7px;"></div>
+      <div class="skel-line" style="width:44%;height:11px;"></div>
+    </div>
+    <div class="skel-card">
+      <div class="skel-line" style="width:68%;height:14px;margin-bottom:7px;"></div>
+      <div class="skel-line" style="width:50%;height:11px;"></div>
+    </div>
+    <div class="skel-card" style="opacity:.6;">
+      <div class="skel-line" style="width:72%;height:14px;margin-bottom:7px;"></div>
+      <div class="skel-line" style="width:38%;height:11px;"></div>
+    </div>
+  </div>
 </div>
+<div id="notes-modal" style="display:none;"></div>
+<div id="toast-zone"></div>
 
 <script src="app.js"></script>
 </body>

@@ -21,6 +21,12 @@ export const keys = {
   // Queue
   queue:        ()                 => `queue:pending`,
 
+  // Usernotes
+  usernote: (username: string) => `usernote:${username.slice(0, 60)}`,
+
+  // Coverage gaps cache
+  coverageGaps: ()                 => `coverage:gaps`,
+
   // App-wide
   settings:     ()                 => `app:settings`,
   installDate:  ()                 => `app:installed_at`,

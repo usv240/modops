@@ -32,8 +32,15 @@ export async function onReportFiled(
 
   console.log(`[ModOps] Report filed — post:${postId} reason:"${reason}" subreddit:${event.subreddit?.name ?? '?'}`)
 
+  // Fetch the post author so usernotes can be displayed in the queue
+  let authorName: string | undefined
+  try {
+    const post = await context.reddit.getPostById(postId)
+    authorName = post.authorName ?? undefined
+  } catch { /* non-fatal — author lookup fails gracefully */ }
+
   // Add the post to the pending review queue (or bump its report count)
-  await addToQueue(kv, postId, event.post?.title ?? '', reason)
+  await addToQueue(kv, postId, event.post?.title ?? '', reason, authorName)
 
   // Track this reason's report count for reliability scoring
   await recordReasonReport(kv, reason)
