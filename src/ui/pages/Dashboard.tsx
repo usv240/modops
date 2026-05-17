@@ -581,9 +581,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
           break
 
         case 'openModmail': {
-          const mailUrl = 'https://mod.reddit.com/mail/all'
-          console.log('[ModOps] openModmail: setting pendingNavUrl =', mailUrl)
-          setPendingNavUrl(mailUrl)
+          setPendingNavUrl('https://mod.reddit.com/mail/all')
           hook.unmount()
           context.ui.showForm(mailNavForm)
           break
