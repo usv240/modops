@@ -1,0 +1,59 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "mod-queue",
+  "permissions": {
+    "http": {
+      "enable": true,
+      "domains": ["api.openai.com"]
+    }
+  },
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": {
+        "inline": true,
+        "entry": "splash.html"
+      },
+      "game": {
+        "entry": "game.html"
+      }
+    }
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Open ModOps",
+        "description": "Real-time mod operations dashboard",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/open"
+      }
+    ]
+  },
+  "triggers": {
+    "onAppInstall":  "/internal/triggers/on-install",
+    "onAppUpgrade":  "/internal/triggers/on-upgrade",
+    "onModAction":   "/internal/triggers/on-mod-action",
+    "onPostReport":  "/internal/triggers/on-report"
+  },
+  "scheduler": {
+    "tasks": {
+      "hourly": {
+        "endpoint": "/internal/triggers/hourly",
+        "cron": "0 * * * *"
+      },
+      "quickscan": {
+        "endpoint": "/internal/triggers/quickscan",
+        "cron": "*/15 * * * *"
+      }
+    }
+  },
+  "scripts": {
+    "dev":   "vite build --watch",
+    "build": "vite build"
+  }
+}

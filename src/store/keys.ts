@@ -34,6 +34,7 @@ export const keys = {
   reasonIndex:  ()                 => `reason:index`,
 
   // App-wide
-  settings:     ()                 => `app:settings`,
-  installDate:  ()                 => `app:installed_at`,
+  settings:       ()               => `app:settings`,
+  installDate:    ()               => `app:installed_at`,
+  dashboardPostId: ()              => `app:dashboard_post`,
 }

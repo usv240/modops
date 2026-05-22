@@ -1,22 +1,32 @@
 {
+  "private": true,
   "name": "mod-queue",
   "version": "0.0.0",
   "description": "Real-time operations layer for Reddit mod teams",
-  "private": true,
-  "main": "index.js",
+  "license": "BSD-3-Clause",
+  "type": "module",
   "scripts": {
-    "build":    "devvit build",
-    "upload":   "devvit upload",
-    "playtest": "devvit playtest",
-    "test":     "node tests/run.mjs",
-    "typecheck": "tsc --noEmit"
+    "build":      "vite build",
+    "dev":        "devvit playtest",
+    "deploy":     "npm run build && devvit upload",
+    "launch":     "npm run deploy && devvit publish",
+    "type-check": "tsc --build",
+    "test":       "node tests/run.mjs"
+  },
+  "engines": {
+    "node": ">=22.2.0"
   },
   "dependencies": {
-    "@devvit/public-api": "0.12.23"
+    "@devvit/start": "0.12.23",
+    "@devvit/web":   "0.12.23",
+    "@hono/node-server": "2.0.2",
+    "devvit":        "0.12.23",
+    "hono":          "4.12.18"
   },
   "devDependencies": {
-    "typescript": "^5.3.3"
-  },
-  "type": "module",
-  "license": "BSD-3-Clause"
+    "@types/node": "^22.0.0",
+    "@vitejs/plugin-react": "6.0.1",
+    "typescript": "6.0.3",
+    "vite": "8.0.12"
+  }
 }

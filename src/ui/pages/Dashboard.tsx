@@ -660,7 +660,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
             surgeLeadTimeHours:  2,
             demoMode:            msg.demoMode as boolean,
             timezoneOffsetHours: msg.timezone as number,
-            anthropicApiKey:     (msg.apiKey as string)?.trim() || existing?.anthropicApiKey || '',
+            anthropicApiKey:     (msg.apiKey === '__CLEAR__') ? '' : ((msg.apiKey as string)?.trim() || existing?.anthropicApiKey || ''),
           })
           context.ui.showToast('Settings saved — reload to apply')
           break
@@ -685,123 +685,94 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
     },
   })
 
-  // ─── Render (preview card + open button) ─────────────────────────────────
+  // ─── Moderator permission gate ───────────────────────────────────────────
+  const [isMod] = useState<boolean>(async () => {
+    try {
+      const user = await context.reddit.getCurrentUser()
+      if (!user?.username) return false
+      const sub  = await context.reddit.getCurrentSubreddit()
+      const mods = await context.reddit.getModerators({ subredditName: sub.name, username: user.username })
+      for await (const _mod of mods) { return true }  // found in mod list
+      return false
+    } catch { return true }  // fail open — if API fails, don't block real mods
+  })
 
-  const urgentItems  = queueItems.filter(q => q.isAttackFlagged || q.trustSignal.level === 'untrusted')
-  const routineItems = queueItems.filter(q => !q.isAttackFlagged && q.trustSignal.level !== 'untrusted')
-  const floodCount   = queueItems.filter(q => q.isAttackFlagged).length
-  const showUrgent   = urgentItems.slice(0, 2)
-  const showRoutine  = routineItems.slice(0, 3)
-  const overflow     = Math.max(0, queueItems.length - showUrgent.length - showRoutine.length)
+  // ─── Splash render ────────────────────────────────────────────────────────
+  // Minimal Blocks surface (Splash pattern) — all rich UI lives in the webview.
 
-  // Track which tab the preview row click should open to
   const [pendingTab, setPendingTab] = useState<string>('queue')
   const openTo = (tab: string) => { setPendingTab(tab); webView.mount() }
 
+  if (!isMod) {
+    return (
+      <blocks height="tall">
+        <vstack alignment="middle center" grow gap="small">
+          <text size="large" weight="bold">ModOps</text>
+          <text size="small" color="neutral-content-weak">This dashboard is for moderators only.</text>
+        </vstack>
+      </blocks>
+    )
+  }
+
+  const floodCount  = queueItems.filter(q => q.isAttackFlagged).length
+  const urgentCount = queueItems.filter(q => q.isAttackFlagged || q.trustSignal.level === 'untrusted').length
+
   return (
     <blocks height="tall">
-      <vstack gap="small" padding="medium" grow>
+      <zstack width="100%" height="100%" alignment="center middle">
+        <vstack width="100%" height="100%" alignment="center middle" padding="medium" gap="medium">
 
-        {/* Header */}
-        <hstack alignment="middle start">
-          <vstack gap="none" grow>
-            <text size="xlarge" weight="bold">ModOps</text>
+          {/* Brand */}
+          <vstack alignment="center middle" gap="small">
+            <text size="xxlarge" weight="bold">ModOps</text>
             <text size="xsmall" color="neutral-content-weak">
-              {subredditName ? `r/${subredditName}${isDemo ? '  ·  demo' : ''}` : 'Real-time mod operations dashboard'}
+              {subredditName ? `r/${subredditName}${isDemo ? ' · demo' : ''}` : 'Real-time mod operations'}
             </text>
           </vstack>
-        </hstack>
 
-        {/* Stats bar — clickable, opens dashboard to queue */}
-        <hstack gap="small" padding="small" backgroundColor="secondary-background"
-          cornerRadius="small" alignment="middle start" onPress={() => openTo('queue')}>
-          <text size="xsmall" color="green" weight="bold">{team.length} online</text>
-          <text size="xsmall" color="neutral-content-weak">·</text>
-          <text size="xsmall">{queueItems.length} in queue</text>
-          {floodCount > 0 && (
-            <text size="xsmall" color="red" weight="bold">  · FLOOD: {floodCount}</text>
-          )}
-          {modmailCount > 0 && (
-            <text size="xsmall" color="orange" weight="bold">  · {modmailCount} modmail</text>
-          )}
-        </hstack>
-
-        {/* Urgent section — each row opens Queue tab */}
-        {urgentItems.length > 0 ? (
-          <vstack gap="small">
-            <text size="xsmall" color="red" weight="bold">
-              URGENT — {urgentItems.length} item{urgentItems.length !== 1 ? 's' : ''} need attention
-            </text>
-            {showUrgent.map(item => (
-              <hstack key={item.postId} gap="small" padding="small"
-                backgroundColor="secondary-background" cornerRadius="small" alignment="middle start"
-                onPress={() => openTo('queue')}>
-                <text size="xsmall" color={item.isAttackFlagged ? 'red' : 'orange'} weight="bold">
-                  {item.isAttackFlagged ? 'FLOOD' : 'LOW SIG'}
-                </text>
-                <text size="xsmall" color="neutral-content" grow>
-                  {truncateTitle(item.title, 44)}
-                </text>
-              </hstack>
-            ))}
-          </vstack>
-        ) : (
-          <hstack gap="small" padding="small" backgroundColor="secondary-background"
-            cornerRadius="small" alignment="middle start" onPress={() => openTo('queue')}>
-            <text size="xsmall" color="green" weight="bold">No urgent items</text>
-            <text size="xsmall" color="neutral-content-weak">Queue looks healthy</text>
-          </hstack>
-        )}
-
-        {/* Routine queue preview — opens Queue tab */}
-        {showRoutine.length > 0 && (
-          <vstack gap="small">
-            <text size="xsmall" color="neutral-content-weak" weight="bold">
-              For review — {routineItems.length} item{routineItems.length !== 1 ? 's' : ''}
-            </text>
-            {showRoutine.map(item => (
-              <hstack key={item.postId} gap="small" padding="small"
-                backgroundColor="secondary-background" cornerRadius="small" alignment="middle start"
-                onPress={() => openTo('queue')}>
-                <text size="xsmall"
-                  color={item.trustSignal.level === 'trusted' ? 'green' : 'neutral-content-weak'}
-                  weight="bold">
-                  {item.trustSignal.level === 'trusted' ? 'HIGH' : 'MIX'}
-                </text>
-                <text size="xsmall" color="neutral-content" grow>
-                  {truncateTitle(item.title, 48)}
-                </text>
-              </hstack>
-            ))}
-            {overflow > 0 && (
-              <text size="xsmall" color="neutral-content-weak">
-                +{overflow} more — open dashboard to review
-              </text>
+          {/* Live stats summary */}
+          <hstack gap="large" alignment="middle center">
+            <vstack alignment="middle center" gap="none">
+              <text size="large" weight="bold" color="green">{team.length}</text>
+              <text size="xsmall" color="neutral-content-weak">online</text>
+            </vstack>
+            <vstack alignment="middle center" gap="none">
+              <text size="large" weight="bold">{queueItems.length}</text>
+              <text size="xsmall" color="neutral-content-weak">in queue</text>
+            </vstack>
+            {floodCount > 0 && (
+              <vstack alignment="middle center" gap="none">
+                <text size="large" weight="bold" color="red">{floodCount}</text>
+                <text size="xsmall" color="neutral-content-weak">flood</text>
+              </vstack>
             )}
-          </vstack>
-        )}
-
-        {/* Surge alert — opens Intel tab directly */}
-        {surge && surge.severity !== 'low' && (
-          <hstack gap="small" padding="small" backgroundColor="secondary-background"
-            cornerRadius="small" alignment="middle start" onPress={() => openTo('intel')}>
-            <text size="xsmall" color="orange" weight="bold">
-              {surge.severity === 'critical' ? '[CRITICAL]' : '[HIGH]'}
-            </text>
-            <text size="xsmall" color="neutral-content" grow>
-              {truncateTitle(surge.message, 52)}
-            </text>
+            {modmailCount > 0 && (
+              <vstack alignment="middle center" gap="none">
+                <text size="large" weight="bold" color="orange">{modmailCount}</text>
+                <text size="xsmall" color="neutral-content-weak">modmail</text>
+              </vstack>
+            )}
           </hstack>
-        )}
 
-        {/* Open button anchored to bottom */}
-        <vstack grow alignment="bottom center">
+          {/* Alert banners */}
+          {urgentCount > 0 && (
+            <text size="xsmall" color="red" weight="bold">
+              ⚠ {urgentCount} item{urgentCount !== 1 ? 's' : ''} need immediate attention
+            </text>
+          )}
+          {surge && surge.severity !== 'low' && (
+            <text size="xsmall" color="orange" weight="bold">
+              ⚡ {surge.severity === 'critical' ? 'Critical' : 'High'} traffic surge predicted
+            </text>
+          )}
+
+          {/* Primary CTA */}
           <button appearance="primary" size="large" onPress={() => openTo('queue')}>
             Open Dashboard
           </button>
-        </vstack>
 
-      </vstack>
+        </vstack>
+      </zstack>
     </blocks>
   )
 }

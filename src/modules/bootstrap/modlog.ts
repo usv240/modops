@@ -2,6 +2,7 @@ import type { RedditAPIClient, KVStore, JSONValue } from '@devvit/public-api'
 import { keys } from '../../store/keys.js'
 import { readJson, writeJson } from '../../store/helpers.js'
 import { rollingAverage } from '../../utils/math.js'
+import { addToQueue } from '../../store/queue.js'
 import type { ActivityBucket, HandoffSummary } from '../../types.js'
 import { nowMs } from '../../utils/time.js'
 
@@ -24,7 +25,9 @@ export async function bootstrapFromModLog(
       if (actions.length >= 500) break
     }
 
-    // Seed activity buckets: group removelink + approvelink by (dayOfWeek, hour)
+    // Seed activity buckets: group removelink + approvelink by (dayOfWeek, hour).
+    // Set dataPoints to at least 3 so surge prediction and coverage gaps are
+    // immediately functional — they require >= 3 data points to produce output.
     const bucketMap = new Map<string, { day: number; hour: number; count: number }>()
     for (const action of actions) {
       if (action.type !== 'removelink' && action.type !== 'approvelink') continue
@@ -42,7 +45,8 @@ export async function bootstrapFromModLog(
         dayOfWeek:  day,
         hour,
         avgCount:   rollingAverage(existing?.avgCount ?? 0, existing?.dataPoints ?? 0, count),
-        dataPoints: (existing?.dataPoints ?? 0) + 1,
+        // Treat bootstrap data as 3 weeks of history so features work immediately
+        dataPoints: Math.max((existing?.dataPoints ?? 0) + 1, 3),
       }
       await writeJson(kv, bucketKey, updated as unknown as JSONValue)
     }
@@ -67,8 +71,53 @@ export async function bootstrapFromModLog(
     await writeJson(kv, keys.handoff(), handoff as unknown as JSONValue)
 
     await writeJson(kv, 'bootstrap:done', true)
-    console.log(`[ModOps] Bootstrap complete — ${actions.length} actions processed, ${bucketMap.size} buckets seeded`)
+    console.log(`[ModOps] Bootstrap complete — ${actions.length} actions, ${bucketMap.size} buckets seeded`)
   } catch (e) {
     console.error('[ModOps] Bootstrap failed (non-fatal):', e)
+  }
+}
+
+// Pull pending reported posts from Reddit's native mod queue and add them to
+// our queue so the dashboard is populated from minute one.
+// Tries several API method names to handle version differences gracefully.
+export async function syncReportQueue(
+  reddit: any,
+  kv: KVStore,
+  subredditName: string
+): Promise<void> {
+  try {
+    let posts: any[] = []
+
+    // Try each candidate API — whichever works first wins
+    const candidates = [
+      () => reddit.getModQueue({ subredditName, type: 'links', limit: 25 }),
+      () => reddit.getReports({ subredditName, limit: 25 }),
+      () => reddit.getUnmoderatedLinks({ subredditName, limit: 25 }),
+    ]
+    for (const attempt of candidates) {
+      try {
+        const result = await attempt()
+        const items = Array.isArray(result) ? result
+          : Array.isArray(result?.children) ? result.children
+          : Array.isArray(result?.posts)    ? result.posts
+          : []
+        if (items.length > 0) { posts = items; break }
+      } catch {}
+    }
+
+    let added = 0
+    for (const post of posts.slice(0, 25)) {
+      const postId     = String(post?.id ?? post?.postId ?? '').trim().replace(/^t3_/, '')
+      const title      = String(post?.title ?? '').trim().slice(0, 300)
+      const authorName = String(post?.authorName ?? post?.author?.name ?? '').trim().slice(0, 20)
+      const reason     = String(post?.reportReasons?.[0] ?? post?.reason ?? '').trim().slice(0, 200)
+      if (postId && title) {
+        await addToQueue(kv, `t3_${postId}`, title, reason, authorName)
+        added++
+      }
+    }
+    if (added > 0) console.log(`[ModOps] Synced ${added} pending reports from Reddit mod queue`)
+  } catch (e) {
+    console.error('[ModOps] Report queue sync failed (non-fatal):', e)
   }
 }

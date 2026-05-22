@@ -4,6 +4,7 @@ import { onModAction }   from './triggers/onModAction.js'
 import { onReportFiled } from './triggers/onReportFiled.js'
 import { runHourlyJobs } from './triggers/scheduled.js'
 import { bootstrapFromModLog } from './modules/bootstrap/modlog.js'
+import { keys } from './store/keys.js'
 
 // ─── Permissions ─────────────────────────────────────────────────────────────
 
@@ -28,8 +29,22 @@ Devvit.addMenuItem({
   location:    'subreddit',
   forUserType: 'moderator',
   onPress: async (_event, context) => {
+    // Singleton pattern — reuse existing dashboard post if it still exists
+    const existingId = await context.kvStore.get(keys.dashboardPostId())
+    if (existingId) {
+      try {
+        const post = await context.reddit.getPostById(existingId as string)
+        if (post && !post.isRemoved()) {
+          context.ui.navigateTo(post)
+          return
+        }
+      } catch {
+        // Post was deleted — fall through to create a new one
+      }
+    }
+
     const subreddit = await context.reddit.getCurrentSubreddit()
-    await context.reddit.submitPost({
+    const post = await context.reddit.submitPost({
       subredditName: subreddit.name,
       title:         'ModOps Dashboard',
       preview: (
@@ -39,7 +54,8 @@ Devvit.addMenuItem({
         </vstack>
       ),
     })
-    context.ui.showToast('ModOps dashboard created!')
+    await context.kvStore.put(keys.dashboardPostId(), post.id)
+    context.ui.navigateTo(post)
   },
 })
 

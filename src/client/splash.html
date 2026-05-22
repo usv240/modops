@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModOps</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #f6f7f8;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100vh; padding: 16px;
+}
+.card {
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px 20px;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+  text-align: center;
+}
+h1 { font-size: 28px; font-weight: 800; color: #1c1c1c; margin-bottom: 4px; }
+.sub { font-size: 13px; color: #878a8c; margin-bottom: 20px; }
+.stats {
+  display: flex; gap: 16px; justify-content: center;
+  background: #f6f7f8; border-radius: 10px; padding: 12px 8px;
+  margin-bottom: 16px;
+}
+.stat { text-align: center; }
+.stat-n { font-size: 22px; font-weight: 700; color: #1c1c1c; }
+.stat-l { font-size: 11px; color: #878a8c; margin-top: 2px; }
+.stat-n.green  { color: #46d160; }
+.stat-n.red    { color: #d93025; }
+.stat-n.orange { color: #f4a428; }
+.alert { font-size: 12px; font-weight: 600; color: #d93025; margin-bottom: 14px; }
+.btn {
+  background: #0079d3; color: #fff;
+  border: none; border-radius: 24px;
+  padding: 12px 32px; font-size: 15px; font-weight: 600;
+  cursor: pointer; width: 100%; transition: background 0.15s;
+}
+.btn:hover { background: #0067b8; }
+.loading { color: #878a8c; font-size: 13px; }
+@media (prefers-color-scheme: dark) {
+  body { background: #1a1a1b; }
+  .card { background: #272729; box-shadow: none; border: 1px solid #343536; }
+  h1 { color: #d7dadc; }
+  .stats { background: #1a1a1b; }
+  .stat-n { color: #d7dadc; }
+  .sub, .stat-l, .loading { color: #818384; }
+}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>ModOps</h1>
+  <div class="sub" id="sub-label">Real-time mod operations</div>
+  <div class="stats" id="stats">
+    <div class="stat"><div class="stat-n" id="stat-loading">—</div><div class="stat-l">loading</div></div>
+  </div>
+  <div class="alert" id="alert" style="display:none;"></div>
+  <button class="btn" id="open-btn">Open Dashboard</button>
+</div>
+<script type="module">
+  import { context, requestExpandedMode } from '@devvit/web/client'
+
+  document.getElementById('open-btn').addEventListener('click', (e) => {
+    requestExpandedMode(e, 'game')
+  })
+
+  async function loadStats() {
+    try {
+      const r    = await fetch('/api/init')
+      const data = await r.json()
+
+      // Non-mod users — show friendly locked screen
+      if (data.isMod === false) {
+        document.getElementById('sub-label').textContent = data.subredditName ? `r/${data.subredditName}` : 'Reddit'
+        document.getElementById('stats').innerHTML = `<div style="font-size:13px;color:#878a8c;">🔒 Moderators only</div>`
+        document.getElementById('open-btn').style.display = 'none'
+        return
+      }
+      const sub  = data.subredditName ? `r/${data.subredditName}${data.isDemo ? ' · demo' : ''}` : 'Real-time mod operations'
+      document.getElementById('sub-label').textContent = sub
+
+      // In demo mode, fall back to sample numbers so the card never shows 0/0
+      const isDemo   = data.isDemo
+      const teamLen  = data.team?.length  || (isDemo ? 2 : 0)
+      const queueLen = data.queue?.length || (isDemo ? 5 : 0)
+      const floods   = isDemo && !data.queue?.length
+        ? 2
+        : (data.queue ?? []).filter(q => q.isAttackFlagged).length
+      const urgent   = isDemo && !data.queue?.length
+        ? 3
+        : (data.queue ?? []).filter(q => q.isAttackFlagged || q.trustSignal?.level === 'untrusted').length
+      const mailCount = data.modmail?.count || (isDemo ? 3 : 0)
+
+      document.getElementById('stats').innerHTML = `
+        <div class="stat"><div class="stat-n green">${teamLen}</div><div class="stat-l">online</div></div>
+        <div class="stat"><div class="stat-n">${queueLen}</div><div class="stat-l">in queue</div></div>
+        ${floods > 0 ? `<div class="stat"><div class="stat-n red">${floods}</div><div class="stat-l">flood</div></div>` : ''}
+        ${mailCount > 0 ? `<div class="stat"><div class="stat-n orange">${mailCount}</div><div class="stat-l">modmail</div></div>` : ''}
+      `
+
+      if (urgent > 0) {
+        const a = document.getElementById('alert')
+        a.style.display = 'block'
+        a.textContent   = `⚠ ${urgent} item${urgent !== 1 ? 's' : ''} need immediate attention`
+      }
+
+      if (data.surge && data.surge.severity !== 'low') {
+        const a = document.getElementById('alert')
+        a.style.display = 'block'
+        a.textContent += (a.textContent ? ' · ' : '') + `⚡ ${data.surge.severity === 'critical' ? 'Critical' : 'High'} surge predicted`
+      }
+    } catch {
+      document.getElementById('stats').innerHTML = '<div class="loading">Loading…</div>'
+    }
+  }
+  loadStats()
+</script>
+</body>
+</html>

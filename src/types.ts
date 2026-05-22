@@ -95,6 +95,9 @@ export type QueueEntry = {
   reportCount: number
   reason?: string      // primary report reason — used for per-reason reliability scoring
   authorName?: string  // post author username — used for usernotes and ban
+  source?: 'report' | 'ai'  // how the item entered the queue
+  aiViolation?: string       // which rule AI flagged, e.g. "Rule 2: No spam"
+  aiConfidence?: number      // 0–100
 }
 
 // Unified display type used by both demo and live queue rendering

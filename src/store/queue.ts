@@ -9,16 +9,18 @@ export async function addToQueue(
   postId: string,
   title: string,
   reason?: string,
-  authorName?: string
+  authorName?: string,
+  source: 'report' | 'ai' = 'report',
+  aiViolation?: string,
+  aiConfidence?: number
 ): Promise<void> {
   const queue = await getQueue(kv)
   const idx = queue.findIndex(q => q.postId === postId)
   if (idx >= 0) {
-    queue[idx].reportCount++
-    // Fill in authorName if we didn't have it before
+    if (source === 'report') queue[idx].reportCount++
     if (authorName && !queue[idx].authorName) queue[idx].authorName = authorName
   } else {
-    queue.unshift({ postId, title, addedAt: nowMs(), reportCount: 1, reason, authorName })
+    queue.unshift({ postId, title, addedAt: nowMs(), reportCount: source === 'report' ? 1 : 0, reason, authorName, source, aiViolation, aiConfidence })
   }
   await writeJson(kv, keys.queue(), queue as unknown as JSONValue)
 }

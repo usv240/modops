@@ -25,10 +25,10 @@ export type ReasonSignal = {
 
 async function addToReasonIndex(kv: KVStore, reason: string): Promise<void> {
   const index = (await readJson<string[]>(kv, keys.reasonIndex())) ?? []
-  if (!index.includes(reason)) {
-    index.push(reason)
-    await writeJson(kv, keys.reasonIndex(), index as unknown as JSONValue)
-  }
+  if (index.includes(reason)) return
+  if (index.length >= 100) return  // cap: prevent unbounded growth from free-text reasons
+  index.push(reason)
+  await writeJson(kv, keys.reasonIndex(), index as unknown as JSONValue)
 }
 
 // Get top reasons by volume with their reliability stats (for the Intel tab digest)

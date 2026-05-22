@@ -37,6 +37,12 @@ ModOps replaces the fragmented, browser-extension-dependent workflow most mod te
 - **Removal reasons** — 9 built-in reasons with automatic DM to the author and optional permanent ban
 - **Usernotes** — shared across the mod team, color-coded by type (warning, spam, abusive, helpful, info), capped at 50 per user
 
+### AI Assistance (requires OpenAI API key in Settings)
+- **Proactive scanning** — scans new posts every 15 minutes against subreddit rules, flags potential violations before users report them
+- **AI Suggestion** — each queue card shows a suggested action with confidence score and reasoning
+- **Shift briefing** — one-tap AI summary of recent mod activity for team handoffs
+- **Modmail drafts** — one-click AI-generated reply drafts for modmail threads
+
 ### Demo Mode
 - Full realistic dataset included — evaluate the interface before your queue populates
 - Toggle between demo and live data from Settings at any time
@@ -65,11 +71,11 @@ No configuration required. Works immediately after install. The mod log bootstra
 
 ## Tech Stack
 
-- **[Devvit](https://developers.reddit.com/docs)** — Reddit's developer platform
+- **[Devvit Web](https://developers.reddit.com/docs)** — Reddit's developer platform (Devvit Web tier)
 - **TypeScript** — strict mode, all types centralized
+- **Hono** — lightweight HTTP server framework running inside Devvit's Node.js server
 - **Devvit KV Store** — all data stored in Reddit's own infrastructure
-- **Devvit Realtime** — live updates pushed to all open dashboards
-- **Devvit Scheduler** — hourly surge prediction and data maintenance jobs
+- **Devvit Scheduler** — hourly surge prediction and data maintenance jobs (`cron: "0 * * * *"`)
 - **Devvit Triggers** — PostReport, ModAction, AppInstall event handlers
 
 No external servers. No third-party data sharing. Everything runs inside Reddit's platform.
@@ -80,6 +86,19 @@ No external servers. No third-party data sharing. Everything runs inside Reddit'
 
 ```
 src/
+  client/
+    splash.html    # Inline post view — stats card + launch button
+    game.html      # Expanded dashboard shell
+    app.js         # Dashboard application (CSP-compliant, no inline handlers)
+  server/
+    index.ts       # Hono server entry point
+    kv.ts          # KV store adapter
+    routes/
+      api.ts       # REST API — all endpoints protected by requireMod middleware
+      menu.ts      # Mod menu handler (Open ModOps)
+      triggers.ts  # Event trigger handlers + hourly scheduler endpoint
+    jobs/
+      hourly.ts    # Surge prediction, lock cleanup, coverage gap analysis
   modules/
     integrity/     # Reporter trust scoring, flood detection
     modsync/       # Presence, locks, handoff log
@@ -89,16 +108,13 @@ src/
     usernotes/     # Per-user note storage
     removal/       # Removal reasons
     bootstrap/     # Mod log seeding on install
+    ai/            # AI integration — action suggestions, shift briefing, modmail drafts
+    network/       # Cross-subreddit anonymized stats
   store/           # KV store key registry + helpers
-  triggers/        # PostReport, ModAction, Scheduled job handlers
   ui/
-    pages/         # Dashboard component (Devvit Blocks)
     demo/          # Demo data seed
   types.ts         # All shared types
   config.ts        # Thresholds and tunable constants
-webroot/
-  index.html       # Webview shell + CSS
-  app.js           # Webview JavaScript (CSP-compliant, no inline scripts)
 tests/
   run.mjs          # 68 unit tests
   e2e.mjs          # 72 E2E tests with MockKVStore
@@ -128,10 +144,8 @@ tests/
 
 | Issue | Workaround |
 |---|---|
-| External navigation from webview | Link overlay with Copy URL button |
-| `context.ui.navigateTo` unavailable in async callbacks | Form-based navigation via submit handler |
-| `URL.canParse` missing in browser-lite worker | Runtime polyfill applied before navigateTo |
-| `setTimeout` unavailable server-side | Removed from all trigger/scheduler code |
+| Dashboard post visible to non-mods (no native mod-only post visibility) | Server-side mod gate: `/api/init` returns `{ isMod: false }` for non-mods; both splash and game show a locked screen |
+| `setTimeout` unavailable server-side | All async work done in triggers and scheduler jobs; no timers in server code |
 
 These are Devvit platform constraints, not bugs in ModOps.
 
