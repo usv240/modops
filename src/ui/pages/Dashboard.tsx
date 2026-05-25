@@ -23,7 +23,7 @@ import { keys }                               from '../../store/keys.js'
 import type { AppSettings, TrustLevel, NetworkStats } from '../../types.js'
 import { getUserNotes, addUserNote }          from '../../modules/usernotes/store.js'
 import { REMOVAL_REASONS, getReasonById }    from '../../modules/removal/reasons.js'
-import { generateHandoffBriefing, classifyModmail } from '../../modules/ai/claude.js'
+import { generateHandoffBriefing, classifyModmail } from '../../modules/ai/openai.js'
 import { readNetworkStats, publishNetworkStats }    from '../../modules/network/stats.js'
 
 const DEFAULT_DEMO = config.demo.enabled
@@ -52,7 +52,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
 
   const [hasApiKey] = useState<boolean>(async () => {
     const s = await readJson<AppSettings>(context.kvStore, keys.settings())
-    return !!(s?.anthropicApiKey?.trim())
+    return !!(s?.openaiApiKey?.trim())
   })
 
   const [networkStats] = useState<NetworkStats | null>(async () => {
@@ -187,7 +187,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
       // If AI key is set, classify modmail subjects for smart triage
       if (hasApiKey) {
         const s = await readJson<AppSettings>(context.kvStore, keys.settings())
-        const apiKey = s?.anthropicApiKey ?? ''
+        const apiKey = s?.openaiApiKey ?? ''
         if (apiKey) {
           await Promise.all(convos.map(async c => {
             c.triageTag = await classifyModmail(c.subject, apiKey)
@@ -660,7 +660,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
             surgeLeadTimeHours:  2,
             demoMode:            msg.demoMode as boolean,
             timezoneOffsetHours: msg.timezone as number,
-            anthropicApiKey:     (msg.apiKey === '__CLEAR__') ? '' : ((msg.apiKey as string)?.trim() || existing?.anthropicApiKey || ''),
+            openaiApiKey:     (msg.apiKey === '__CLEAR__') ? '' : ((msg.apiKey as string)?.trim() || existing?.openaiApiKey || ''),
           })
           context.ui.showToast('Settings saved — reload to apply')
           break
@@ -670,7 +670,7 @@ export const Dashboard: Devvit.CustomPostComponent = (context) => {
           const h = await getHandoffSummary(context.kvStore)
           if (!h?.actioned.length) { hook.postMessage({ type: 'aiSummary', text: 'No recent actions to summarize.' } as any); break }
           const s = await readJson<AppSettings>(context.kvStore, keys.settings())
-          const key = s?.anthropicApiKey ?? ''
+          const key = s?.openaiApiKey ?? ''
           if (!key) { hook.postMessage({ type: 'aiSummary', text: '' } as any); break }
           hook.postMessage({ type: 'aiSummaryLoading' } as any)
           const text = await generateHandoffBriefing(h, key)

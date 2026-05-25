@@ -227,9 +227,16 @@ api.get('/init', async (c) => {
   const isDemo    = settings?.demoMode ?? true
   const tzOffset  = settings?.timezoneOffsetHours ?? 0
   const surgeOn   = settings?.surgeAlertEnabled ?? true
-  const hasApiKey = !!(settings?.anthropicApiKey?.trim())
+  const hasApiKey = !!(settings?.openaiApiKey?.trim())
 
-  const raw = await getQueue(kv)
+  const dashPostId = await kv.get('app:dashboard_post') as string | undefined
+  const rawAll = await getQueue(kv)
+  const normDash = dashPostId?.replace(/^t3_/, '') ?? ''
+  const raw = rawAll.filter((e: any) => {
+    if (normDash && (e.postId ?? '').replace(/^t3_/, '') === normDash) return false
+    if (e.title === 'ModOps Dashboard') return false
+    return true
+  })
   let modmailCount  = 0
   let modmailConvos: any[] = []
   try {
@@ -243,7 +250,22 @@ api.get('/init', async (c) => {
     autoModRuleCount = countRules(String(wiki?.content ?? ''))
   } catch {}
 
-  const items = await Promise.all((raw as QueueEntry[]).slice(0, 20).map(async (entry) => {
+  const itemResults = await Promise.all((raw as QueueEntry[]).slice(0, 20).map(async (entry) => {
+    // Remove deleted/unavailable items from the queue automatically
+    try {
+      if (entry.commentId) {
+        await (reddit as any).getCommentById(entry.commentId)
+      } else {
+        const post = await (reddit as any).getPostById(entry.postId)
+        if (!post || post.isDeleted || post.authorName === '[deleted]') {
+          await removeFromQueue(kv, entry.postId).catch(() => {})
+          return null
+        }
+      }
+    } catch {
+      await removeFromQueue(kv, entry.commentId ?? entry.postId).catch(() => {})
+      return null
+    }
     const [lock, flagged] = await Promise.all([
       getLock(kv, entry.postId),
       isAttackFlagged(kv, entry.postId),
@@ -267,8 +289,11 @@ api.get('/init', async (c) => {
       source: entry.source ?? 'report',
       aiViolation: entry.aiViolation ?? null,
       aiConfidence: entry.aiConfidence ?? null,
+      commentId: entry.commentId ?? null,
+      commentBody: entry.commentBody ?? null,
     }
   }))
+  const items = itemResults.filter(Boolean)
 
   // Heartbeat for presence tracking
   if (currentUser) await heartbeat(kv, currentUser, null).catch(() => {})
@@ -291,13 +316,20 @@ api.get('/init', async (c) => {
 
 // ── POST /api/approve ─────────────────────────────────────────────────────────
 api.post('/approve', requireMod, async (c) => {
-  const body   = await c.req.json()
-  const postId = sanitizePostId(body.postId)
+  const body      = await c.req.json()
+  const postId    = sanitizePostId(body.postId)
+  const commentId = body.commentId ? String(body.commentId).replace(/[^a-z0-9_]/gi, '') : null
   if (!postId) return c.json({ ok: false, error: 'Invalid postId' }, 400)
 
-  await removeFromQueue(kvStore, postId)
-  const approveId = postId.startsWith('t3_') ? postId : `t3_${postId}`
-  try { await (reddit as any).approve(approveId) } catch {}
+  if (commentId) {
+    const cid = commentId.startsWith('t1_') ? commentId : `t1_${commentId}`
+    try { await (reddit as any).approve(cid) } catch {}
+    await removeFromQueue(kvStore, commentId.startsWith('t1_') ? commentId : `t1_${commentId}`)
+  } else {
+    await removeFromQueue(kvStore, postId)
+    const approveId = postId.startsWith('t3_') ? postId : `t3_${postId}`
+    try { await (reddit as any).approve(approveId) } catch {}
+  }
   return c.json({ ok: true })
 })
 
@@ -305,15 +337,22 @@ api.post('/approve', requireMod, async (c) => {
 api.post('/remove', requireMod, async (c) => {
   const body          = await c.req.json()
   const postId        = sanitizePostId(body.postId)
+  const commentId     = body.commentId ? String(body.commentId).replace(/[^a-z0-9_]/gi, '') : null
   const reasonId      = VALID_REASON_IDS.has(String(body.reasonId)) ? String(body.reasonId) : 'custom'
   const customMessage = capStr(body.customMessage, 2000).trim()
   const authorName    = sanitizeUsername(body.authorName)
   if (!postId) return c.json({ ok: false, error: 'Invalid postId' }, 400)
 
-  const reason   = REMOVAL_REASONS.find(r => r.id === reasonId)
-  const removeId = postId.startsWith('t3_') ? postId : `t3_${postId}`
-  try { await (reddit as any).remove(removeId, false) } catch {}
-  await removeFromQueue(kvStore, postId)
+  const reason = REMOVAL_REASONS.find(r => r.id === reasonId)
+  if (commentId) {
+    const cid = commentId.startsWith('t1_') ? commentId : `t1_${commentId}`
+    try { await (reddit as any).remove(cid, false) } catch {}
+    await removeFromQueue(kvStore, commentId.startsWith('t1_') ? commentId : `t1_${commentId}`)
+  } else {
+    const removeId = postId.startsWith('t3_') ? postId : `t3_${postId}`
+    try { await (reddit as any).remove(removeId, false) } catch {}
+    await removeFromQueue(kvStore, postId)
+  }
 
   if (reason && authorName) {
     const msg = customMessage || reason.message || reason.label
@@ -330,15 +369,18 @@ api.post('/remove', requireMod, async (c) => {
 
 // ── POST /api/view ────────────────────────────────────────────────────────────
 api.post('/view', requireMod, async (c) => {
-  const body     = await c.req.json()
-  const postId   = sanitizePostId(body.postId)
-  const username = resolvedUser(c)
+  const body      = await c.req.json()
+  const postId    = sanitizePostId(body.postId)
+  const commentId = body.commentId ? String(body.commentId).replace(/[^a-z0-9_]/gi, '') : null
+  const username  = resolvedUser(c)
   if (!postId) return c.json({ ok: false, error: 'Invalid postId' }, 400)
 
   const acquired = await acquireLock(kvStore, postId, username)
   if (!acquired) await incrementPreventedToday(kvStore)
   await heartbeat(kvStore, username, postId).catch(() => {})
-  return c.json({ acquired, url: `https://www.reddit.com/comments/${postId.replace('t3_', '')}` })
+  const baseUrl = `https://www.reddit.com/comments/${postId.replace('t3_', '')}`
+  const url = commentId ? `${baseUrl}/_/${commentId.replace('t1_', '')}` : baseUrl
+  return c.json({ acquired, url })
 })
 
 // ── POST /api/flag-reporter ───────────────────────────────────────────────────
@@ -406,13 +448,13 @@ api.post('/save-settings', requireMod, async (c) => {
 
   const existing = await readJson<AppSettings>(kvStore, keys.settings())
 
-  let anthropicApiKey: string
+  let openaiApiKey: string
   if (rawKey === '__CLEAR__') {
-    anthropicApiKey = ''
+    openaiApiKey = ''
   } else if (rawKey) {
-    anthropicApiKey = rawKey
+    openaiApiKey = rawKey
   } else {
-    anthropicApiKey = existing?.anthropicApiKey ?? ''
+    openaiApiKey = existing?.openaiApiKey ?? ''
   }
 
   await writeJson(kvStore, keys.settings(), {
@@ -420,7 +462,7 @@ api.post('/save-settings', requireMod, async (c) => {
     timezoneOffsetHours: timezone,
     surgeAlertEnabled:   surgeOn,
     demoMode,
-    anthropicApiKey,
+    openaiApiKey,
   } as any)
   return c.json({ ok: true })
 })
@@ -489,7 +531,7 @@ api.post('/ai-suggest', requireMod, async (c) => {
   const kv       = kvStore
   const username = context.username ?? ''
   const settings = await readJson<AppSettings>(kv, keys.settings())
-  const apiKey   = settings?.anthropicApiKey ?? ''
+  const apiKey   = settings?.openaiApiKey ?? ''
   if (!apiKey) return c.json({ action: null })
 
   if (!(await checkAIRateLimit(username)))
@@ -506,7 +548,7 @@ api.post('/ai-suggest', requireMod, async (c) => {
   }
 
   try {
-    const { suggestAction } = await import('../../modules/ai/claude.js')
+    const { suggestAction } = await import('../../modules/ai/openai.js')
     const result = await suggestAction(sanitized, apiKey)
     return c.json(result ?? { action: null })
   } catch (e: any) {
@@ -519,7 +561,7 @@ api.post('/ai-briefing', requireMod, async (c) => {
   const kv       = kvStore
   const username = context.username ?? ''
   const settings = await readJson<AppSettings>(kv, keys.settings())
-  const apiKey   = settings?.anthropicApiKey ?? ''
+  const apiKey   = settings?.openaiApiKey ?? ''
   if (!apiKey) return c.json({ text: '' })
 
   if (!(await checkAIRateLimit(username)))
@@ -548,11 +590,11 @@ api.post('/ai-briefing', requireMod, async (c) => {
   if (!h?.actioned.length) return c.json({ text: 'No recent actions to summarize.' })
 
   try {
-    const { generateHandoffBriefing } = await import('../../modules/ai/claude.js')
+    const { generateHandoffBriefing } = await import('../../modules/ai/openai.js')
     const text = await generateHandoffBriefing(h, apiKey)
     return c.json({ text })
   } catch (e: any) {
-    return c.json({ text: '', error: e?.message ?? 'Claude API call failed' })
+    return c.json({ text: '', error: e?.message ?? 'AI API call failed' })
   }
 })
 
@@ -560,7 +602,7 @@ api.post('/ai-briefing', requireMod, async (c) => {
 api.post('/modmail-draft', requireMod, async (c) => {
   const kv       = kvStore
   const settings = await readJson<AppSettings>(kv, keys.settings())
-  const apiKey   = settings?.anthropicApiKey ?? ''
+  const apiKey   = settings?.openaiApiKey ?? ''
   if (!apiKey) return c.json({ draft: '' })
 
   const body          = await c.req.json()
@@ -584,7 +626,7 @@ api.post('/modmail-draft', requireMod, async (c) => {
   if (!messages) messages = `[Message content unavailable — subject: "${subject}"]`
 
   try {
-    const { draftModmailReply } = await import('../../modules/ai/claude.js')
+    const { draftModmailReply } = await import('../../modules/ai/openai.js')
     const draft = await draftModmailReply(subject, messages, sub, apiKey)
     return c.json({ draft })
   } catch (e: any) {

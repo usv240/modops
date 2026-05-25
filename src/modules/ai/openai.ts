@@ -1,7 +1,6 @@
 import type { HandoffSummary } from '../../types.js'
 
 // OpenAI is on Devvit's global fetch allowlist — works without domain review.
-// api.anthropic.com is not an approved provider per Devvit's AI provider policy.
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
 const MODEL      = 'gpt-4o-mini'
 

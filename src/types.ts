@@ -95,9 +95,11 @@ export type QueueEntry = {
   reportCount: number
   reason?: string      // primary report reason — used for per-reason reliability scoring
   authorName?: string  // post author username — used for usernotes and ban
-  source?: 'report' | 'ai'  // how the item entered the queue
+  source?: 'report' | 'ai' | 'comment'  // how the item entered the queue
   aiViolation?: string       // which rule AI flagged, e.g. "Rule 2: No spam"
   aiConfidence?: number      // 0–100
+  commentId?: string         // set when the report is on a comment (t1_xxx)
+  commentBody?: string       // truncated comment text for queue preview
 }
 
 // Unified display type used by both demo and live queue rendering
@@ -134,7 +136,7 @@ export type AppSettings = {
   surgeLeadTimeHours: number
   demoMode: boolean
   timezoneOffsetHours: number  // UTC offset, e.g. -5 for EST, +5.5 for IST
-  anthropicApiKey?: string     // Optional — enables AI features (handoff summary, modmail triage)
+  openaiApiKey?: string     // Optional — enables AI features (handoff summary, modmail triage)
 }
 
 // ─── Network Stats (cross-subreddit benchmarking) ─────────────────────────────
