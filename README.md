@@ -71,12 +71,12 @@ No configuration required. Works immediately after install.
 
 ## Tech Stack
 
-- **Devvit Web** — Reddit's developer platform
-- **TypeScript** — strict mode, all types centralized
-- **Hono** — HTTP server framework running inside Devvit
-- **Devvit KV Store** — all data stored in Reddit's own infrastructure
-- **Devvit Scheduler** — hourly surge prediction and maintenance jobs
-- **Devvit Triggers** — PostReport, CommentReport, ModAction, AppInstall
+- **Devvit Web**: Reddit's developer platform
+- **TypeScript**: strict mode, all types centralized
+- **Hono**: HTTP server framework running inside Devvit
+- **Devvit KV Store**: all data stored in Reddit's own infrastructure
+- **Devvit Scheduler**: hourly surge prediction and maintenance jobs
+- **Devvit Triggers**: PostReport, CommentReport, ModAction, AppInstall
 
 No external servers. No third-party data sharing. Everything runs inside Reddit's platform.
 
