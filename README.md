@@ -2,62 +2,64 @@
 
 **Real-time operations dashboard for Reddit mod teams.**
 
-ModOps replaces the fragmented, browser-extension-dependent workflow most mod teams rely on today with a single always-on command center — built natively on Devvit, running entirely inside Reddit.
+ModOps gives your whole mod team one shared view — built directly into Reddit, no browser extensions, no third-party tools. Just install and open.
 
----
+Most mod teams work out of a shared queue with no coordination. Two mods review the same report. Things slip through during shift changes. Nobody knows who else is online. ModOps fixes that.
 
-## Features
+## What it does
 
-### Live Team Coordination
-- See which mods are online and what each person is currently reviewing
-- Queue items **lock automatically** while being reviewed — two mods never work the same report simultaneously
-- **Shift handoff log** — when you come back online, see exactly what changed while you were away (last 50 actions, with who took them)
+**One queue for everything**
+Post reports, comment reports, and AI-flagged content all show up in the same place, handled the same way.
 
-### Intelligent Queue
-- **Flood detection** — 8+ reports on a single post in 10 minutes flags a coordinated attack, sorts it to the top, and alerts the team in real time
-- **Reporter trust scoring** — every reporter builds a history. Reports from accounts whose reports rarely lead to action are deprioritized automatically
-- **Priority sorting** — attack-flagged items → low-trust reporters → everything else
-- Lock owner shown inline ("Locked by u/Morrigan_404")
+**Item locking**
+The moment a mod opens something, it locks for 5 minutes. Nobody else can act on it at the same time. No more stepping on each other.
 
-### Surge Prediction
-- Learns your subreddit's activity patterns from historical mod log data
-- Warns your team up to 6 hours before a predicted high-volume period
-- Identifies recurring peak traffic windows (days/times that are historically understaffed)
-- Confidence grows over time as data accumulates — full accuracy after ~8 weeks
+**Flood detection**
+If 8+ reports come in on the same post within 10 minutes, ModOps flags it as a coordinated attack, moves it to the top, and alerts the whole team.
 
-### Modmail Quick View
-- Top 3 unread conversations with NEW badges, shown directly in the Intel tab
-- Unread count in the stats bar at all times
+**Reporter trust scoring**
+Every reporter builds a track record over time. Reports from accounts that rarely lead to actual removals get deprioritized automatically.
 
-### AutoMod Template Library
-- 10 pre-built AutoModerator rule templates (anti-spam, domain allowlist, karma minimum, no all-caps, and more)
-- One-click install appends directly to your subreddit's AutoModerator wiki page
+**Removal messages**
+When a mod removes a post, the author gets a DM explaining why. Optional ban included. No more writing the same message over and over.
 
-### Toolbox Replacement (native, no extension required)
-- **Removal reasons** — 9 built-in reasons with automatic DM to the author and optional permanent ban
-- **Usernotes** — shared across the mod team, color-coded by type (warning, spam, abusive, helpful, info), capped at 50 per user
+**Usernotes**
+Leave notes on users that the whole team can see. Color-coded by type: warning, spam, abusive, helpful, info.
 
-### AI Assistance (requires OpenAI API key in Settings)
-- **Proactive scanning** — scans new posts every 15 minutes against subreddit rules, flags potential violations before users report them
-- **AI Suggestion** — each queue card shows a suggested action with confidence score and reasoning
-- **Shift briefing** — one-tap AI summary of recent mod activity for team handoffs
-- **Modmail drafts** — one-click AI-generated reply drafts for modmail threads
+**Shift handoff log**
+Shows the last 50 actions taken, by which mod. When you come back online, you know exactly what happened before you arrived.
 
-### Demo Mode
-- Full realistic dataset included — evaluate the interface before your queue populates
-- Toggle between demo and live data from Settings at any time
+**Live mod presence**
+See who's online right now and what each person is currently reviewing.
 
----
+**Surge prediction**
+Based on your subreddit's mod log history, ModOps predicts busy periods up to 6 hours ahead so your team isn't caught off guard.
+
+**Coverage gap analysis**
+Identifies recurring time slots where your subreddit gets busy but nobody's around. Helps you schedule coverage proactively.
+
+**Modmail preview**
+Top 3 unread threads shown directly in the dashboard. No need to leave to check your inbox.
+
+**AutoMod templates**
+10 ready-to-use AutoModerator rules (spam filters, karma gates, keyword blocks). One click adds them to your subreddit's wiki.
+
+**Instant history on install**
+On install, ModOps pulls up to 500 recent mod actions from your mod log so the dashboard isn't starting from zero.
+
+**Demo mode**
+Explore the full dashboard with realistic sample data before your queue populates. Toggle between demo and live from Settings.
+
+**AI assistance (optional)**
+If you add an API key in Settings, ModOps can scan new posts every 15 minutes for rule violations, show a suggested action on each queue card, write a shift summary when a mod logs in, and draft modmail replies. The app works completely without this.
 
 ## Installation
 
-1. Find **ModOps** in the [Reddit App Directory](https://developers.reddit.com/apps/mod-queue)
-2. Click **Install** on your subreddit
-3. Open from **Mod Tools → ModOps**
+1. Find ModOps in the [Reddit App Directory](https://developers.reddit.com/apps/mod-queue)
+2. Click Install on your subreddit
+3. Open from Mod Tools → ModOps
 
-No configuration required. Works immediately after install. The mod log bootstrap seeds activity data from your subreddit's last 500 mod actions so surge prediction starts working right away.
-
----
+No configuration required. Works immediately after install.
 
 ## Settings
 
@@ -67,20 +69,16 @@ No configuration required. Works immediately after install. The mod log bootstra
 | Surge alerts | On | Toggle advance warnings on/off |
 | Data mode | Live | Switch to Demo to preview without real data |
 
----
-
 ## Tech Stack
 
-- **[Devvit Web](https://developers.reddit.com/docs)** — Reddit's developer platform (Devvit Web tier)
+- **Devvit Web** — Reddit's developer platform
 - **TypeScript** — strict mode, all types centralized
-- **Hono** — lightweight HTTP server framework running inside Devvit's Node.js server
+- **Hono** — HTTP server framework running inside Devvit
 - **Devvit KV Store** — all data stored in Reddit's own infrastructure
-- **Devvit Scheduler** — hourly surge prediction and data maintenance jobs (`cron: "0 * * * *"`)
-- **Devvit Triggers** — PostReport, CommentReport, ModAction, AppInstall event handlers
+- **Devvit Scheduler** — hourly surge prediction and maintenance jobs
+- **Devvit Triggers** — PostReport, CommentReport, ModAction, AppInstall
 
 No external servers. No third-party data sharing. Everything runs inside Reddit's platform.
-
----
 
 ## Architecture
 
@@ -89,7 +87,7 @@ src/
   client/
     splash.html    # Inline post view — stats card + launch button
     game.html      # Expanded dashboard shell
-    app.js         # Dashboard application (CSP-compliant, no inline handlers)
+    app.js         # Dashboard UI (CSP-compliant, no inline handlers)
   server/
     index.ts       # Hono server entry point
     kv.ts          # KV store adapter
@@ -108,7 +106,7 @@ src/
     usernotes/     # Per-user note storage
     removal/       # Removal reasons
     bootstrap/     # Mod log seeding on install
-    ai/            # AI integration — action suggestions, shift briefing, modmail drafts
+    ai/            # AI integration
   store/           # KV store key registry + helpers
   ui/
     demo/          # Demo data seed
@@ -118,8 +116,6 @@ tests/
   run.mjs          # 68 unit tests
   e2e.mjs          # 72 E2E tests with MockKVStore
 ```
-
----
 
 ## Key Numbers
 
@@ -137,24 +133,18 @@ tests/
 | Mod log bootstrap depth | 500 actions |
 | Tests | 140 (68 unit + 72 E2E), all passing |
 
----
-
 ## Known Platform Limitations
 
 | Issue | Workaround |
 |---|---|
-| Dashboard post visible to non-mods (no native mod-only post visibility) | Server-side mod gate: `/api/init` returns `{ isMod: false }` for non-mods; both splash and game show a locked screen |
-| `setTimeout` unavailable server-side | All async work done in triggers and scheduler jobs; no timers in server code |
+| Dashboard post visible to non-mods | Server-side mod gate: `/api/init` returns `{ isMod: false }` for non-mods; dashboard shows a locked screen |
+| setTimeout unavailable server-side | All async work done in triggers and scheduler jobs |
 
 These are Devvit platform constraints, not bugs in ModOps.
-
----
 
 ## Privacy & Data
 
 All data is stored in Reddit's own infrastructure via the Devvit KV Store. Nothing leaves Reddit's platform.
-
----
 
 ## License
 
