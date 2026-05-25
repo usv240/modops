@@ -139,6 +139,7 @@ tests/
 |---|---|
 | Dashboard post visible to non-mods | Server-side mod gate: `/api/init` returns `{ isMod: false }` for non-mods; dashboard shows a locked screen |
 | setTimeout unavailable server-side | All async work done in triggers and scheduler jobs |
+| Reporter identity not in PostReport/CommentReport payloads | Trust scoring reads `event.reporter?.name` from ModAction events instead. If the field is empty, that report is skipped and trust scores stay neutral — degrades gracefully |
 
 These are Devvit platform constraints, not bugs in ModOps.
 
