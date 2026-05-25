@@ -52,22 +52,75 @@ triggers.post('/on-mod-action', async (c) => {
   return c.json({ ok: true })
 })
 
-// ── PostReport ───────────────────────────────────────────────────────────────
+// ── PostReport / CommentReport ────────────────────────────────────────────────
 triggers.post('/on-report', async (c) => {
   const event = await c.req.json()
   const kv    = kvStore
-  const postId     = event.post?.id ?? ''
-  const title      = event.post?.title ?? ''
-  const authorName = event.post?.author?.name
-  const reason     = event.reportReason ?? ''
+  const reason = event.reportReason ?? ''
+
+  const commentId   = event.comment?.id as string | undefined
+  const commentBody = commentId ? String(event.comment?.body ?? '').slice(0, 120) : undefined
+  const postId      = event.post?.id ?? ''
+  const title       = event.post?.title ?? ''
+  const authorName  = commentId ? (event.comment?.author?.name ?? event.post?.author?.name) : event.post?.author?.name
 
   if (!postId) return c.json({ ok: true })
 
-  await addToQueue(kv, postId, title, reason, authorName)
+  // Never add the ModOps dashboard post itself to the queue
+  const dashboardPostId = await kv.get('app:dashboard_post') as string | undefined
+  if (dashboardPostId && (postId === dashboardPostId || postId === `t3_${dashboardPostId}` || `t3_${postId}` === dashboardPostId)) {
+    return c.json({ ok: true })
+  }
+
+  const source = commentId ? 'comment' : 'report'
+  const displayTitle = commentId ? `💬 ${title}` : title
+  await addToQueue(kv, postId, displayTitle, reason, authorName, source, undefined, undefined, commentId, commentBody)
 
   const existing = await readJson<{ at: number; reason: string }[]>(kv, keys.reportWindow(postId)) ?? []
   existing.push({ at: Date.now(), reason })
   await writeJson(kv, keys.reportWindow(postId), existing as any)
+
+  return c.json({ ok: true })
+})
+
+// ── CommentReport ─────────────────────────────────────────────────────────────
+triggers.post('/on-comment-report', async (c) => {
+  const event = await c.req.json()
+  const kv    = kvStore
+
+  const commentId = event.comment?.id as string | undefined
+  if (!commentId) return c.json({ ok: true })
+
+  // CommentReport puts the parent post ID in event.comment.postId (no event.post field)
+  const rawPostId = event.comment?.postId as string | undefined
+  if (!rawPostId) return c.json({ ok: true })
+
+  const fullCommentId = commentId.startsWith('t1_') ? commentId : `t1_${commentId}`
+  const fullPostId    = rawPostId.startsWith('t3_') ? rawPostId : `t3_${rawPostId}`
+
+  // Never add the dashboard post to the queue
+  const dashboardPostId = await kv.get('app:dashboard_post') as string | undefined
+  if (dashboardPostId && (
+    fullPostId === dashboardPostId ||
+    fullPostId === `t3_${dashboardPostId}` ||
+    `t3_${fullPostId}` === dashboardPostId
+  )) {
+    return c.json({ ok: true })
+  }
+
+  const reason      = event.reportReason ?? event.reason ?? ''
+  const commentBody = String(event.comment?.body ?? '').slice(0, 120)
+  const authorName  = typeof event.comment?.author === 'string'
+    ? event.comment.author
+    : (event.comment?.author?.name ?? undefined)
+
+  let title = ''
+  try {
+    const post = await (reddit as any).getPostById(fullPostId)
+    title = post.title ?? ''
+  } catch {}
+
+  await addToQueue(kv, fullPostId, `💬 ${title}`, reason, authorName, 'comment', undefined, undefined, fullCommentId, commentBody)
 
   return c.json({ ok: true })
 })
@@ -97,8 +150,6 @@ triggers.post('/on-install', async (c) => {
 triggers.post('/on-upgrade', async (c) => {
   const sub = await reddit.getCurrentSubreddit()
   await bootstrapFromModLog(reddit as any, kvStore, sub.name)
-  // Clear cached dashboard post so the menu action creates a fresh post at the new version
-  await kvStore.delete('app:dashboard_post').catch(() => {})
   return c.json({ ok: true })
 })
 

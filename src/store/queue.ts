@@ -10,24 +10,33 @@ export async function addToQueue(
   title: string,
   reason?: string,
   authorName?: string,
-  source: 'report' | 'ai' = 'report',
+  source: 'report' | 'ai' | 'comment' = 'report',
   aiViolation?: string,
-  aiConfidence?: number
+  aiConfidence?: number,
+  commentId?: string,
+  commentBody?: string
 ): Promise<void> {
   const queue = await getQueue(kv)
-  const idx = queue.findIndex(q => q.postId === postId)
+  // For comment reports, deduplicate by commentId; for posts/ai, deduplicate by postId
+  const idx = commentId
+    ? queue.findIndex(q => q.commentId === commentId)
+    : queue.findIndex(q => q.postId === postId && !q.commentId)
   if (idx >= 0) {
-    if (source === 'report') queue[idx].reportCount++
+    if (source === 'report' || source === 'comment') queue[idx].reportCount++
     if (authorName && !queue[idx].authorName) queue[idx].authorName = authorName
   } else {
-    queue.unshift({ postId, title, addedAt: nowMs(), reportCount: source === 'report' ? 1 : 0, reason, authorName, source, aiViolation, aiConfidence })
+    queue.unshift({ postId, title, addedAt: nowMs(), reportCount: 1, reason, authorName, source, aiViolation, aiConfidence, commentId, commentBody })
   }
   await writeJson(kv, keys.queue(), queue as unknown as JSONValue)
 }
 
-export async function removeFromQueue(kv: KVStore, postId: string): Promise<void> {
+export async function removeFromQueue(kv: KVStore, id: string): Promise<void> {
   const queue = await getQueue(kv)
-  const filtered = queue.filter(q => q.postId !== postId)
+  // t1_ = comment ID → remove only that specific comment entry
+  // t3_ = post ID   → remove all entries for that post (post + any comments on it)
+  const filtered = id.startsWith('t1_')
+    ? queue.filter(q => q.commentId !== id)
+    : queue.filter(q => q.postId !== id)
   if (filtered.length !== queue.length) {
     await writeJson(kv, keys.queue(), filtered as unknown as JSONValue)
   }

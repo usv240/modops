@@ -5,6 +5,7 @@ let currentTab   = 'queue'
 let tplPage      = 0
 let showSettings = false
 let showTeam     = false
+let showHelp     = false
 let tzIdx        = 4
 let surgeOn      = true
 let demoMode     = false   // local settings copy — toggled before save
@@ -14,6 +15,9 @@ let notesModal   = null  // { username, postId, notes }
 const sessionStats = { removed: 0, approved: 0 }
 const noteCounts   = {}   // username → cached note count from last fetch
 let   _lastDataAt  = Date.now()
+const _expanded    = new Set()  // postIds of expanded queue cards
+let   _handoffExp  = false      // handoff log expanded to show all actions
+let   _tooltip     = null       // which section tooltip is open (null = none)
 
 const TZ = [
   { l: 'UTC-8 Pacific',   v: -8   },
@@ -76,6 +80,11 @@ window.addEventListener('message', (e) => {
     // Navigate to the tab the user clicked in the preview card
     if (S.initialTab && ['queue','intel','rules'].includes(S.initialTab)) {
       currentTab = S.initialTab
+    }
+    // First-visit: auto-open the guide so new mods understand the dashboard immediately
+    if (!localStorage.getItem('modops_visited')) {
+      localStorage.setItem('modops_visited', '1')
+      showHelp = true
     }
     renderAll()
     startTimers()
@@ -142,6 +151,16 @@ function sigCls(lvl) {
 function sigLbl(lvl) {
   return lvl === 'trusted' ? 'High signal' : lvl === 'untrusted' ? 'Low signal' : 'Mixed signal'
 }
+// Surfaces historical signal accuracy for a report reason — data ModOps already
+// computes, now shown at the decision point rather than buried in the Intel tab.
+function reasonAccBadge(reason) {
+  if (!S?.reasonDigest || !reason) return ''
+  const sig = S.reasonDigest.find(r => r.reason === reason)
+  if (!sig || (sig.dataPoints ?? sig.reportCount ?? 0) < 5) return ''
+  const pct = Math.round(sig.actionRate * 100)
+  const cls = pct >= 70 ? 'racc-hi' : pct >= 40 ? 'racc-mid' : 'racc-lo'
+  return `<span class="racc ${cls}">${pct}% accurate</span>`
+}
 function set(id, html) {
   const el = document.getElementById(id)
   if (el) el.innerHTML = html
@@ -196,51 +215,56 @@ function safeRender(fn) {
 function renderHeader() {
   const sub   = S.subredditName
   const title = sub ? `ModOps &nbsp;·&nbsp; r/${esc(sub)}` : 'ModOps'
+  // Inline styles on both divs — layout works even if CSS is cached from a prior version
   set('header', `
-    <span class="title">${title}</span>
-    ${S.isDemo ? '<span class="demo-pill">demo</span>' : ''}
-    <button class="btn btn-hdr" id="b-flag">Flag</button>
-    <button class="btn btn-hdr" id="b-settings">${showSettings ? 'Close' : 'Settings'}</button>
-    <button class="btn btn-hdr grn" id="b-team">${S.team.length} online</button>
-    <button class="btn btn-hdr" id="b-close" style="color:#878a8c;border-color:#d93025;">Close</button>
+    <div style="font-size:16px;font-weight:700;line-height:1.25;">${title}</div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;">
+      ${S.isDemo ? '<span class="demo-pill">demo</span>' : ''}
+      <button class="btn btn-hdr" id="b-flag">Flag</button>
+      <button class="btn btn-hdr" id="b-settings">${showSettings ? 'Cancel' : 'Settings'}</button>
+      <button class="btn btn-hdr grn" id="b-team">${S.team.length} online</button>
+      <button class="btn btn-hdr btn-icon" id="b-help" title="Guide">ⓘ</button>
+    </div>
   `)
 }
 
 function renderStats() {
-  const actions  = S.team.reduce((s, m) => s + m.actionsTaken, 0)
-  const cleared  = S.handoff ? S.handoff.actioned.length : 0
-  const floods   = S.queue.filter(q => q.isAttackFlagged).length
-  const mail     = S.modmail.count
-  const session  = sessionStats.removed + sessionStats.approved
+  const actions = S.team.reduce((s, m) => s + m.actionsTaken, 0)
+  const cleared = S.handoff ? S.handoff.actioned.length : 0
+  const floods  = S.queue.filter(q => q.isAttackFlagged).length
+  const mail    = S.modmail.count
+  const session = sessionStats.removed + sessionStats.approved
 
-  const parts = [
-    `<span style="color:var(--green);font-weight:600;">${S.team.length} online</span>`,
-    `<span class="sep">|</span>`,
-    `<span>${actions} actions today</span>`,
-    `<span class="sep">|</span>`,
-    `<span>${cleared} cleared</span>`,
-  ]
-  if ((S.preventedToday ?? 0) > 0)
-    parts.push(`<span class="sep">|</span>`,
-      `<span style="color:var(--green);font-weight:600;" title="Duplicate reviews prevented by lock system">${S.preventedToday} prevented</span>`)
-  if (session > 0)
-    parts.push(`<span class="sep">|</span>`,
-      `<span style="color:var(--blue);font-weight:600;">${session} this session</span>`)
+  function chip(num, lbl, color) {
+    const col = color ? `color:${color};` : ''
+    return `<span style="white-space:nowrap;"><span class="stat-num" style="${col}">${num}</span><span class="stat-lbl">${lbl}</span></span>`
+  }
+  const div = `<div class="stat-div"></div>`
+
+  // Critical alerts first — always visible before wrapping
+  let html = ''
   if (floods > 0)
-    parts.push(`<span class="sep">|</span>`,
-      `<span style="color:var(--red);font-weight:700;">FLOOD: ${floods} alert${floods !== 1 ? 's' : ''}</span>`)
+    html += `<span class="stat-num" style="color:var(--red);">FLOOD: ${floods}</span>` + div
   if (mail > 0)
-    parts.push(`<span class="sep">|</span>`,
-      `<span style="color:${mail > 10 ? 'var(--red)' : 'var(--orange)'};font-weight:700;">${mail} modmail</span>`)
+    html += chip(mail, 'modmail', mail > 10 ? 'var(--red)' : 'var(--orange)') + div
 
-  // Live indicator — shows how fresh the data is
-  const ageSec  = Math.floor((Date.now() - _lastDataAt) / 1000)
+  // Team activity — secondary, can wrap to line 2 without harm
+  html += chip(S.team.length, 'online', 'var(--green)')
+  html += `<span style="margin:0 3px;color:var(--border);">·</span>` + chip(actions, 'actions')
+  html += `<span style="margin:0 3px;color:var(--border);">·</span>` + chip(cleared, 'cleared')
+  if ((S.preventedToday ?? 0) > 0)
+    html += `<span style="margin:0 3px;color:var(--border);">·</span>` + chip(S.preventedToday, 'prevented', 'var(--green)')
+  if (session > 0)
+    html += `<span style="margin:0 3px;color:var(--border);">·</span>` + chip(session, 'this session', 'var(--blue)')
+
+  // Live indicator
+  const ageSec = Math.floor((Date.now() - _lastDataAt) / 1000)
   const liveStr = ageSec < 90
-    ? '<span style="color:var(--green);font-size:11px;">● Live</span>'
-    : `<span style="color:var(--weak);font-size:11px;">${Math.floor(ageSec/60)}m ago</span>`
-  parts.push(`<span class="sep">|</span>`, liveStr)
+    ? '<span style="color:var(--green);font-size:11px;margin-left:2px;">● Live</span>'
+    : `<span style="color:var(--weak);font-size:11px;margin-left:2px;">${Math.floor(ageSec/60)}m ago</span>`
+  html += div + liveStr
 
-  set('stats', parts.join(''))
+  set('stats', html)
 }
 
 function renderTabs() {
@@ -256,17 +280,27 @@ function renderTabs() {
 
 function renderOverlay() {
   let html = ''
+  if (showHelp)     html += helpHtml()
   if (showSettings) html += settingsHtml()
   if (showTeam)     html += teamHtml()
   set('overlay-zone', html)
 }
 
+function demoBanner() {
+  if (!S?.isDemo) return ''
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;
+    background:rgba(0,121,211,0.07);border:1px solid rgba(0,121,211,0.25);
+    border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12px;">
+    <span>📊 <strong>Demo mode</strong> — showing sample data. Go to <strong>Settings → Data mode → Use live</strong> to see your subreddit's real queue.</span>
+  </div>`
+}
+
 function renderContent() {
   safeRender(() => {
-    set('content',
+    const tabContent =
       currentTab === 'queue' ? queueHtml() :
       currentTab === 'intel' ? intelHtml() : rulesHtml()
-    )
+    set('content', demoBanner() + tabContent)
   })
 }
 
@@ -275,37 +309,56 @@ function settingsHtml() {
   const tzOptions = TZ.map((t, i) =>
     `<option value="${i}"${i === tzIdx ? ' selected' : ''}>${esc(t.l)}</option>`
   ).join('')
+
+  function setRow(label, desc, control) {
+    return `
+      <div style="padding:10px 0;border-top:1px solid var(--border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px;">
+          <span style="font-size:13px;font-weight:600;">${label}</span>
+          ${control}
+        </div>
+        <div style="font-size:11px;color:var(--weak);line-height:1.4;">${desc}</div>
+      </div>`
+  }
+
   return `
     <div class="overlay">
-      <div style="font-weight:700;margin-bottom:4px;">Settings</div>
-      <div class="set-row">
-        <span class="set-lbl">Timezone</span>
-        <select id="tz-sel" class="tz-select">${tzOptions}</select>
-      </div>
-      <div class="set-row">
-        <span class="set-lbl">Surge alerts</span>
-        <button class="btn btn-sm" id="surge-tog">${surgeOn ? 'On — turn off' : 'Off — turn on'}</button>
-      </div>
-      <div class="set-row">
-        <span class="set-lbl">Data mode</span>
-        <button class="btn btn-sm" id="demo-tog">${demoMode ? 'Demo — use live data' : 'Live — use demo data'}</button>
-      </div>
-      <div class="set-row">
-        <span class="set-lbl">AI (optional)</span>
-        <input id="api-key-inp" type="password" placeholder="sk-ant-… enables AI features"
-          style="font-size:11px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);width:160px;"
-          value="${S.hasApiKey ? '••••••••••••' : ''}" />
-      </div>
-      <div style="font-size:10px;color:var(--weak);padding:2px 0 4px;">
-        Anthropic key — enables AI handoff briefings and modmail triage. Stored securely in Reddit's KV.
-      </div>
-      <div class="set-row" style="font-size:11px;color:var(--weak);border-top:none;padding-top:0;">
-        Changes take effect after closing and reopening the dashboard.
-      </div>
-      <div style="display:flex;gap:8px;margin-top:6px;">
-        <button class="btn btn-pri btn-sm" id="set-save">Save</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+        <span style="font-weight:700;font-size:14px;">Settings</span>
         <button class="btn btn-sm" id="set-cancel">Cancel</button>
       </div>
+
+      ${setRow('Data mode',
+        demoMode
+          ? '📊 Showing <b>demo data</b> so you can explore features. Switch to Live to see your subreddit\'s real queue and modmail.'
+          : '✅ Showing <b>live data</b> from your subreddit.',
+        `<button class="btn btn-sm${demoMode ? '' : ' btn-pri'}" id="demo-tog" style="min-width:70px;">${demoMode ? 'Use live' : 'Live ✓'}</button>`
+      )}
+
+      ${setRow('Timezone',
+        'Used for surge predictions and peak traffic windows. Set to your local timezone so times display correctly.',
+        `<select id="tz-sel" class="tz-select">${tzOptions}</select>`
+      )}
+
+      ${setRow('Surge alerts',
+        'Predict high-traffic periods 2 hours ahead based on 8+ weeks of historical data. Sends a mod team notification and highlights in the Intel tab.',
+        `<button class="btn btn-sm" id="surge-tog" style="min-width:70px;">${surgeOn ? 'On ✓' : 'Off'}</button>`
+      )}
+
+      ${setRow('AI shift briefings',
+        S.hasApiKey
+          ? 'Active — AI summaries of recent mod actions for shift handoffs.'
+          : 'Optional. Paste your Anthropic API key to enable AI-generated shift briefing summaries. All other features work without it.',
+        S.hasApiKey
+          ? `<button class="btn btn-sm" id="ai-disable-btn">Disable</button>`
+          : `<input id="api-key-inp" type="password" placeholder="sk-ant-…"
+               style="font-size:11px;padding:4px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);width:130px;" />`
+      )}
+
+      <div style="margin-top:10px;display:flex;gap:8px;">
+        <button class="btn btn-pri btn-sm" id="set-save">Save changes</button>
+      </div>
+      <div style="font-size:11px;color:var(--weak);margin-top:6px;">Changes apply on next dashboard open.</div>
     </div>`
 }
 
@@ -339,6 +392,40 @@ function teamHtml() {
             </div>
           </div>`
       }).join('')}
+    </div>`
+}
+
+// ── Help overlay ──────────────────────────────────────────────────────────
+function helpHtml() {
+  if (!showHelp) return ''
+  const row = (icon, term, desc) =>
+    `<div style="display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--border);">
+       <span style="font-size:15px;flex-shrink:0;width:22px;text-align:center;">${icon}</span>
+       <div>
+         <div style="font-size:12px;font-weight:700;margin-bottom:2px;">${term}</div>
+         <div style="font-size:11px;color:var(--weak);line-height:1.4;">${desc}</div>
+       </div>
+     </div>`
+  return `
+    <div class="overlay" style="margin-bottom:0;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-weight:700;font-size:13px;">Dashboard guide</span>
+        <button class="btn btn-sm" id="help-close">Done</button>
+      </div>
+
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--weak);margin-bottom:2px;">The three tabs</div>
+      ${row('📋', 'Queue', 'Reported posts sorted by urgency. FLOOD and low-signal items need immediate action. Tap any card to expand the full title and reason.')}
+      ${row('🧠', 'Intel', 'Live intelligence: modmail previews, upcoming surge alerts, peak traffic windows based on historical data, and report accuracy by reason.')}
+      ${row('🛡️', 'Rules', 'One-tap AutoMod templates. Browse pre-written rules and append them to your subreddit\'s automoderator config instantly.')}
+
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--weak);margin:10px 0 2px;">Key terms</div>
+      ${row('🟢', 'High / Mixed / Low signal', 'How reliable the reporter\'s history is. High = consistently accurate reports. Low = frequent false reports or first-time reporters.')}
+      ${row('🚨', 'FLOOD Detected', 'Multiple similar posts from the same or related accounts in quick succession — coordinated spam pattern.')}
+      ${row('🔒', 'Locked', 'A teammate is actively reviewing this item. Locks expire automatically so nothing gets stuck.')}
+      ${row('✅', 'X prevented', 'How many times today the lock system stopped two mods reviewing the same post at the same time.')}
+      ${row('📊', '% accurate', 'Historical accuracy: how often past reports with this reason led to a removal in your subreddit.')}
+      ${row('⚡', 'Surge alert', 'Predicted traffic spike based on 8+ weeks of hourly post volume data. Helps you prepare coverage before it hits.')}
+      ${row('🌐', 'Network benchmarks', 'Your collision rate compared anonymously against other subreddits running ModOps.')}
     </div>`
 }
 
@@ -391,38 +478,45 @@ function authorLink(username, postId) {
 }
 
 function urgentCard(q) {
-  const flood  = q.isAttackFlagged
-  const author = authorLink(q.authorName, q.postId)
+  const flood    = q.isAttackFlagged
+  const author   = authorLink(q.authorName, q.postId)
+  const cardCls  = flood ? 'card-flood' : 'card-lowrep'
+  const expanded = _expanded.has(q.postId)
+  const title    = expanded ? esc(q.title) : esc(trunc(q.title, 68))
+  const reason   = expanded ? esc(q.trustSignal.reason) : esc(trunc(q.trustSignal.reason, 48))
   return `
-    <div class="card card-urgent">
-      <div class="badge ${flood ? 'badge-flood' : 'badge-lowrep'}">${flood ? 'Flood Detected' : 'Low signal reporter'}</div>
+    <div class="card ${cardCls}" data-expand="${esc(q.postId)}" style="cursor:pointer;">
+      <div class="badge ${flood ? 'badge-flood' : 'badge-lowrep'}">${flood ? 'Flood Detected' : 'Low Signal Reporter'}</div>
       <div class="q-title">
-        <span>${esc(trunc(q.title, 68))}</span>
+        <span>${title}</span>
         ${q.isLocked ? `<span class="lock-lbl">Locked by ${esc(q.lockedBy || '')}${q.lockedAt ? ' · ' + ago(q.lockedAt) : ''}</span>` : ''}
       </div>
       <div class="q-meta">
         <span class="sig ${sigCls(q.trustSignal.level)}">${sigLbl(q.trustSignal.level)}</span>
-        <span class="q-reason">${esc(trunc(q.trustSignal.reason, 52))}</span>
+        <span class="q-reason" style="white-space:${expanded ? 'normal' : 'nowrap'}">${reason}${reasonAccBadge(q.trustSignal.reason)}</span>
         ${author}
       </div>
-      ${q.isLocked ? '' : `<div style="margin-top:6px;">${actionBtns(q.postId, q.authorName)}</div>`}
+      ${q.isLocked ? '' : `<div style="margin-top:8px;">${actionBtns(q.postId, q.authorName)}</div>`}
     </div>`
 }
 
 function routineCard(q) {
   const author = authorLink(q.authorName, q.postId)
+  const acc    = reasonAccBadge(q.trustSignal.reason)
+  const foot   = q.isLocked
+    ? `<span class="lock-lbl">Locked by ${esc(q.lockedBy || '')}${q.lockedAt ? ' · ' + ago(q.lockedAt) : ''}</span>`
+    : `${author}${actionBtns(q.postId, q.authorName)}`
+  const expanded = _expanded.has(q.postId)
+  const title    = expanded ? esc(q.title) : esc(trunc(q.title, 72))
+  const reason   = expanded ? esc(q.trustSignal.reason) : esc(trunc(q.trustSignal.reason, 44))
   return `
-    <div class="card card-routine">
-      <div class="q-row">
+    <div class="card card-routine" data-expand="${esc(q.postId)}" style="cursor:pointer;">
+      <div style="font-size:13px;font-weight:500;line-height:1.35;margin-bottom:5px;">${title}</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap;">
         <span class="sig ${sigCls(q.trustSignal.level)}">${sigLbl(q.trustSignal.level)}</span>
-        <div class="q-col">
-          <span class="q-name">${esc(trunc(q.title, 48))}</span>
-          ${author}
-        </div>
-        ${q.isLocked
-          ? `<span class="lock-lbl">Locked by ${esc(q.lockedBy || '')}</span>`
-          : actionBtns(q.postId, q.authorName)}
+        <span style="font-size:11px;color:var(--weak);flex:1;white-space:${expanded ? 'normal' : 'nowrap'};overflow:hidden;text-overflow:ellipsis;min-width:0;">${reason}${acc}</span>
       </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">${foot}</div>
     </div>`
 }
 
@@ -442,10 +536,11 @@ function networkStatsHtml() {
   const label    = S.isDemo ? ' (demo)' : ''
   return `
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-        <span style="font-weight:600;font-size:13px;">Network benchmarks${label}</span>
-        <span style="font-size:10px;color:var(--weak);">${n.subredditCount} subreddits</span>
+      <div class="intel-hdr">
+        <span>Network benchmarks${label}${tipBtn('network')}</span>
+        <span style="font-size:11px;color:var(--weak);font-weight:400;">${n.subredditCount} subreddits</span>
       </div>
+      ${tipBox('network', 'Your <b>collision rate</b> is how often two mods tried to review the same post today — ModOps\'s lock system prevented that. Compared anonymously against other subs. Lower is better: it means your team has less duplicated effort.')}
       <div style="font-size:12px;color:var(--weak);">
         ${myRate !== null
           ? `Your collision rate: <strong style="color:${better ? 'var(--green)' : 'var(--orange)'};">${myRate}%</strong> vs. network avg <strong>${avgRate}%</strong> ${better ? '✓ below average' : '↑ above average'}`
@@ -461,12 +556,13 @@ function reasonDigestHtml() {
   const sigColor = (level) => level === 'High signal' ? 'var(--green)' : level === 'Low signal' ? 'var(--red)' : 'var(--orange)'
   return `
     <div class="card">
-      <div style="font-weight:600;font-size:13px;margin-bottom:6px;">Report signal by reason</div>
+      <div class="intel-hdr"><span>Report signal by reason${tipBtn('signal')}</span></div>
+      ${tipBox('signal', 'How reliably each report reason leads to a removal in your subreddit. <b>High signal (&gt;70%)</b> = act with confidence. <b>Mixed (40–70%)</b> = review carefully. <b>Low (&lt;40%)</b> = verify before removing. Calculated from your sub\'s own history.')}
       ${digest.map(d => `
-        <div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;border-top:1px solid var(--border);">
-          <span style="color:${sigColor(d.label)};font-weight:700;flex-shrink:0;width:10px;">●</span>
+        <div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;border-top:1px solid var(--border);">
+          <span style="color:${sigColor(d.label)};font-size:9px;flex-shrink:0;">●</span>
           <span style="flex:1;">${esc(d.reason)}</span>
-          <span style="color:var(--weak);">${Math.round(d.actionRate * 100)}% actioned</span>
+          <span style="color:var(--weak);">${Math.round(d.actionRate * 100)}% accurate</span>
           <span style="color:${sigColor(d.label)};font-weight:600;font-size:11px;">${esc(d.label)}</span>
         </div>`).join('')}
     </div>`
@@ -490,6 +586,15 @@ function mmTriage(subject) {
   return { label: 'General', color: 'var(--weak)' }
 }
 
+// Inline contextual ⓘ button and its tooltip
+function tipBtn(id) {
+  return `<button data-tip="${id}" style="width:18px;height:18px;border-radius:50%;border:1px solid var(--border);background:var(--bg);cursor:pointer;font-size:11px;display:inline-flex;align-items:center;justify-content:center;color:var(--weak);flex-shrink:0;vertical-align:middle;margin-left:5px;line-height:1;">ⓘ</button>`
+}
+function tipBox(id, text) {
+  if (_tooltip !== id) return ''
+  return `<div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-top:6px;font-size:11px;line-height:1.55;color:var(--weak);">${text}</div>`
+}
+
 function modmailHtml() {
   const { count, convos } = S.modmail
   if (!count && !convos.length)
@@ -497,20 +602,29 @@ function modmailHtml() {
   const col = count > 10 ? 'var(--red)' : 'var(--orange)'
   return `
     <div class="card">
-      <div class="mm-hdr">
-        <span style="font-weight:700;flex:1;">Modmail</span>
-        <span style="color:${col};font-weight:700;">${count} unread</span>
-        <button class="btn btn-sm" id="b-mail">Open all</button>
+      <div class="intel-hdr">
+        <span>Modmail${tipBtn('modmail')}</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:${col};font-weight:700;font-size:12px;">${count} unread</span>
+          <button class="btn btn-sm" id="b-mail">Open all</button>
+        </div>
       </div>
+      ${tipBox('modmail', 'Your last 3 modmail conversations. <b>NEW</b> = unread. Triage tags (Removal, Appeal, Safety…) are auto-classified from the subject line so you can prioritise without opening each one.')}
       ${convos.map(c => {
-        const triage = mmTriage(c.subject)
+        const triage = c.triageTag
+          ? { label: c.triageTag, color: mmTriage(c.subject).color }
+          : mmTriage(c.subject)
         return `
         <div class="mm-row">
-          ${c.isNew ? '<span class="new-tag">NEW</span>' : '<span style="width:29px"></span>'}
-          <span class="mm-subj">${esc(trunc(c.subject, 30))}</span>
-          <span style="font-size:10px;font-weight:600;color:${triage.color};flex-shrink:0;">${triage.label}</span>
-          <span class="mm-auth">u/${esc(c.author)}</span>
-          <button class="mm-reply" data-do="reply-mail" data-id="${esc(c.id)}">Reply</button>
+          <div class="mm-top">
+            ${c.isNew ? '<span class="new-tag">NEW</span>' : ''}
+            <span class="mm-subj">${esc(trunc(c.subject, 55))}</span>
+          </div>
+          <div class="mm-bot">
+            <span class="mm-triage" style="color:${triage.color};">${triage.label}</span>
+            <span class="mm-auth">u/${esc(c.author)}</span>
+            <button class="mm-reply" data-do="reply-mail" data-id="${esc(c.id)}">Reply</button>
+          </div>
         </div>`
       }).join('')}
     </div>`
@@ -527,7 +641,8 @@ function surgeHtml() {
   const con = surge.confidence >= 0.8 ? 'High confidence' : surge.confidence >= 0.5 ? 'Moderate confidence' : 'Low confidence'
   return `
     <div class="surge ${cls}">
-      <div class="surge-ttl">${pfx} ${esc(surge.message)}</div>
+      <div class="surge-ttl">${pfx} ${esc(surge.message)}${tipBtn('surge')}</div>
+      ${tipBox('surge', 'Predicted from 8+ weeks of hourly post-volume data. We compare the current pace to your sub\'s historical average for this exact day and time. <b>380% of normal</b> means the queue is likely to be ~4× the usual size.')}
       <div class="surge-sub">${con} | ${Math.round(surge.currentRatio * 100)}% of normal</div>
     </div>`
 }
@@ -540,7 +655,10 @@ function coverageHtml() {
   }
   return `
     <div class="card">
-      <div style="font-weight:600;font-size:13px;margin-bottom:6px;">Peak traffic windows (${S.weeksCollected >= 8 ? '8' : S.weeksCollected}+ weeks of data)</div>
+      <div class="intel-hdr">
+        <span>Peak traffic windows${tipBtn('peaks')} <span style="font-weight:400;font-size:11px;color:var(--weak);">${S.weeksCollected >= 8 ? '8' : S.weeksCollected}+ weeks of data</span></span>
+      </div>
+      ${tipBox('peaks', 'Recurring time slots when your queue gets significantly busier than average — calculated from hourly post volume over 8+ weeks. Use these to schedule extra mod coverage before the rush hits.')}
       ${gaps.map(g => `<div class="gap-row"><span class="gap-icon">!</span><span>${esc(g.label)}</span></div>`).join('')}
     </div>`
 }
@@ -552,8 +670,8 @@ function handoffHtml() {
   const h = S.handoff
   if (!h || !h.actioned.length)
     return `<div class="card"><span style="color:var(--weak);font-size:12px;">No handoff yet — actions appear here as mods review items.</span></div>`
-  const shown    = h.actioned.slice(0, 3)
-  const overflow = h.actioned.length - shown.length
+  const shown    = _handoffExp ? h.actioned : h.actioned.slice(0, 3)
+  const overflow = h.actioned.length - 3
   const aiBadge  = S.hasApiKey ? `<span style="color:var(--blue);font-size:10px;font-weight:600;background:rgba(0,120,255,.1);padding:1px 5px;border-radius:3px;">✦ AI</span>` : ''
   const aiBlock  = S.hasApiKey
     ? (_aiLoading
@@ -564,20 +682,23 @@ function handoffHtml() {
     : ''
   return `
     <div class="card">
-      <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-        <span style="font-weight:600;font-size:13px;flex:1;">Since ${ago(h.since)} — ${h.actioned.length} action${h.actioned.length !== 1 ? 's' : ''} taken</span>
+      <div class="intel-hdr">
+        <span>Since ${ago(h.since)} — ${h.actioned.length} action${h.actioned.length !== 1 ? 's' : ''} taken${tipBtn('handoff')}</span>
         ${aiBadge}
       </div>
+      ${tipBox('handoff', 'A timestamped log of every mod action since the last shift change — removals (red), approvals (green), and ignores (grey). Use this to brief the next mod on what was already handled so nothing gets reviewed twice.')}
       ${aiBlock}
-      ${shown.map(a => `
+      ${shown.map(a => {
+        const dotCls = a.action === 'removed' ? 'hf-dot-rm' : a.action === 'approved' ? 'hf-dot-ok' : 'hf-dot-ig'
+        const actLbl = a.action === 'removed' ? 'Removed' : a.action === 'approved' ? 'Approved' : 'Ignored'
+        return `
         <div class="hf-row">
-          <span class="hf-res" style="color:${a.action === 'removed' ? 'var(--red)' : a.action === 'approved' ? 'var(--green)' : 'var(--weak)'}">
-            ${a.action === 'removed' ? 'X' : a.action === 'approved' ? 'OK' : '-'}
-          </span>
+          <div class="hf-dot ${dotCls}" title="${actLbl}"></div>
           <span class="hf-ttl">${esc(trunc(a.postTitle, 46))}</span>
           <span class="hf-mod">u/${esc(a.byMod)}</span>
-        </div>`).join('')}
-      ${overflow > 0 ? `<div style="font-size:11px;color:var(--weak);padding-top:4px;">+${overflow} more actions</div>` : ''}
+        </div>`}).join('')}
+      ${overflow > 0 && !_handoffExp ? `<span class="show-more" id="hf-expand">Show ${overflow} more actions</span>` : ''}
+      ${_handoffExp && overflow > 0 ? `<span class="show-more" id="hf-collapse">Show less</span>` : ''}
     </div>`
 }
 
@@ -718,6 +839,25 @@ document.addEventListener('change', (e) => {
 })
 
 document.addEventListener('click', (e) => {
+  // Section tooltip toggle
+  const tipEl = e.target.closest('[data-tip]')
+  if (tipEl) {
+    const id = tipEl.dataset.tip
+    _tooltip = (_tooltip === id) ? null : id
+    renderContent()
+    return
+  }
+
+  // Card expand — tap anywhere on card that isn't a button/link
+  const card = e.target.closest('[data-expand]')
+  if (card && !e.target.closest('button,a,[data-do]')) {
+    const id = card.dataset.expand
+    if (_expanded.has(id)) _expanded.delete(id)
+    else _expanded.add(id)
+    renderContent()
+    return
+  }
+
   const t = e.target.closest('[data-tab],[data-do],[id]')
   if (!t) return
 
@@ -799,8 +939,11 @@ document.addEventListener('click', (e) => {
 
   // Header
   if (t.id === 'b-flag')     { send({ type: 'flag' }); return }
-  if (t.id === 'b-close')    { send({ type: 'close' }); return }
-  if (t.id === 'b-settings') { showSettings = !showSettings; renderHeader(); renderOverlay(); return }
+  if (t.id === 'b-help')     { showHelp = !showHelp; showSettings = false; showTeam = false; renderHeader(); renderOverlay(); return }
+  if (t.id === 'help-close') { showHelp = false; renderHeader(); renderOverlay(); return }
+  if (t.id === 'hf-expand')  { _handoffExp = true;  renderContent(); return }
+  if (t.id === 'hf-collapse'){ _handoffExp = false; renderContent(); return }
+  if (t.id === 'b-settings') { showSettings = !showSettings; showHelp = false; renderHeader(); renderOverlay(); return }
   if (t.id === 'b-team')     { showTeam = !showTeam; renderHeader(); renderOverlay(); return }
   if (t.id === 'b-mail') { send({ type: 'openModmail' }); return }
   if (t.id === 'b-ai-briefing') {
@@ -812,13 +955,14 @@ document.addEventListener('click', (e) => {
   if (t.id === 'surge-tog')  { surgeOn = !surgeOn; renderOverlay(); return }
   if (t.id === 'demo-tog')   { demoMode = !demoMode; renderOverlay(); return }
   if (t.id === 'set-cancel') { showSettings = false; renderHeader(); renderOverlay(); return }
+  if (t.id === 'ai-disable-btn') {
+    send({ type: 'saveSettings', timezone: TZ[tzIdx].v, surgeOn, demoMode, apiKey: '__CLEAR__' })
+    showSettings = false; renderHeader(); renderOverlay(); return
+  }
   if (t.id === 'set-save') {
     const apiKeyInp = document.getElementById('api-key-inp')
-    const apiKey = apiKeyInp && apiKeyInp.value !== '••••••••••••' ? apiKeyInp.value.trim() : ''
+    const apiKey = apiKeyInp ? apiKeyInp.value.trim() : ''
     send({ type: 'saveSettings', timezone: TZ[tzIdx].v, surgeOn, demoMode, apiKey })
-    showSettings = false
-    renderHeader()
-    renderOverlay()
-    return
+    showSettings = false; renderHeader(); renderOverlay(); return
   }
 })

@@ -1,6 +1,6 @@
 # ModOps — E2E Test Report
 
-Generated: 2026-05-16T16:12:48.165Z
+Generated: 2026-05-20T05:29:42.766Z
 
 ## Summary
 
@@ -10,7 +10,7 @@ Generated: 2026-05-16T16:12:48.165Z
 | Passed | 72 |
 | Failed | 0 |
 | Pass rate | 100% |
-| Duration | 27ms |
+| Duration | 32ms |
 
 
 
@@ -36,19 +36,19 @@ Generated: 2026-05-16T16:12:48.165Z
 | Status | Test | Time |
 |---|---|---|
 | PASS | 7 reports → no flood | 0ms |
-| PASS | 8th report triggers flood | 1ms |
+| PASS | 8th report triggers flood | 0ms |
 | PASS | flood flag written to KV after threshold | 1ms |
 | PASS | isAttackFlagged returns false for clean post | 0ms |
 | PASS | reports on different posts do not cross-contaminate | 0ms |
 | PASS | old reports (> 10 min) are excluded from window | 0ms |
 | PASS | 15 reports in window → flood with correct count | 0ms |
-| PASS | flood threshold is exactly 8, not 7 | 0ms |
+| PASS | flood threshold is exactly 8, not 7 | 1ms |
 
 ### Trust Signal & Reason Scoring (10/10)
 
 | Status | Test | Time |
 |---|---|---|
-| PASS | fresh reason → neutral (insufficient data) | 1ms |
+| PASS | fresh reason → neutral (insufficient data) | 0ms |
 | PASS | < 5 reports always → neutral regardless of action rate | 0ms |
 | PASS | 10 reports, 9 actioned → High signal | 0ms |
 | PASS | 10 reports, 2 actioned → Low signal | 0ms |
@@ -56,8 +56,8 @@ Generated: 2026-05-16T16:12:48.165Z
 | PASS | boundary: 6/10 actioned → Mixed signal | 0ms |
 | PASS | boundary: 4/10 actioned → Mixed signal (>= 0.4) | 0ms |
 | PASS | boundary: 3/10 actioned → Low signal (< 0.4) | 0ms |
-| PASS | description string includes count and percentage | 0ms |
-| PASS | different reasons have independent scores | 1ms |
+| PASS | description string includes count and percentage | 1ms |
+| PASS | different reasons have independent scores | 0ms |
 
 ### Usernotes (7/7)
 
@@ -68,7 +68,7 @@ Generated: 2026-05-16T16:12:48.165Z
 | PASS | notes are prepended (newest first) | 0ms |
 | PASS | notes capped at 50 entries | 3ms |
 | PASS | different users have independent notes | 0ms |
-| PASS | username sliced at 60 chars for KV key | 1ms |
+| PASS | username sliced at 60 chars for KV key | 0ms |
 | PASS | all valid note types are stored correctly | 0ms |
 
 ### Lock System (8/8)
@@ -76,12 +76,12 @@ Generated: 2026-05-16T16:12:48.165Z
 | Status | Test | Time |
 |---|---|---|
 | PASS | getLock returns null for unlocked post | 0ms |
-| PASS | first mod acquires lock successfully | 0ms |
+| PASS | first mod acquires lock successfully | 1ms |
 | PASS | lock contains correct metadata | 0ms |
 | PASS | second mod cannot acquire same lock | 0ms |
 | PASS | same mod can re-acquire own lock (refresh) | 0ms |
 | PASS | released lock can be acquired by another mod | 0ms |
-| PASS | expired lock (> 5 min) is treated as unlocked | 1ms |
+| PASS | expired lock (> 5 min) is treated as unlocked | 0ms |
 | PASS | expired lock can be reacquired | 0ms |
 
 ### Handoff Log (6/6)
@@ -92,28 +92,28 @@ Generated: 2026-05-16T16:12:48.165Z
 | PASS | record one action and retrieve it | 0ms |
 | PASS | actions prepended (newest first) | 0ms |
 | PASS | handoff log capped at 50 entries | 3ms |
-| PASS | pending count updates | 0ms |
+| PASS | pending count updates | 1ms |
 | PASS | pending count is independent of actioned list | 0ms |
 
 ### Surge Prediction (8/8)
 
 | Status | Test | Time |
 |---|---|---|
-| PASS | no data → no prediction | 1ms |
+| PASS | no data → no prediction | 0ms |
 | PASS | insufficient data points (< 3) → no prediction | 0ms |
 | PASS | 3+ data points with high ratio → prediction fires | 0ms |
 | PASS | ratio 3.5–4.9 → HIGH severity | 0ms |
 | PASS | ratio >= 5 → CRITICAL severity | 0ms |
-| PASS | low ratio (< 2.5) → no prediction | 1ms |
+| PASS | low ratio (< 2.5) → no prediction | 0ms |
 | PASS | rolling average converges correctly | 0ms |
-| PASS | confidence scales with data points | 0ms |
+| PASS | confidence scales with data points | 1ms |
 
 ### Full Report Flow (E2E Integration) (4/4)
 
 | Status | Test | Time |
 |---|---|---|
 | PASS | complete single report lifecycle | 0ms |
-| PASS | coordinated flood scenario: 8 reports → flood flag + queue priority | 1ms |
+| PASS | coordinated flood scenario: 8 reports → flood flag + queue priority | 0ms |
 | PASS | concurrent mod review: lock contention resolves correctly | 0ms |
 | PASS | usernote + removal flow: full Toolbox workflow | 0ms |
 
@@ -121,11 +121,11 @@ Generated: 2026-05-16T16:12:48.165Z
 
 | Status | Test | Time |
 |---|---|---|
-| PASS | simulates 1000 reports/day — measures total KV ops | 0ms |
-| PASS | simulates dashboard load: 20 queue items, 3 mods online | 0ms |
+| PASS | simulates 1000 reports/day — measures total KV ops | 1ms |
+| PASS | simulates dashboard load: 20 queue items, 3 mods online | 1ms |
 | PASS | simulates 5 concurrent mods — lock contention rate | 0ms |
-| PASS | simulates surge: 8 weeks of data, peak Friday evening | 4ms |
-| PASS | reason scorer after 1000 reports: accuracy and performance | 3ms |
+| PASS | simulates surge: 8 weeks of data, peak Friday evening | 6ms |
+| PASS | reason scorer after 1000 reports: accuracy and performance | 8ms |
 
 ### Webview Message Protocol (6/6)
 
@@ -136,7 +136,7 @@ Generated: 2026-05-16T16:12:48.165Z
 | PASS | note type → display color mapping is complete | 0ms |
 | PASS | trust signal → CSS class mapping is complete | 0ms |
 | PASS | webview message types cover all expected actions | 0ms |
-| PASS | demo seed data passes structure validation | 1ms |
+| PASS | demo seed data passes structure validation | 0ms |
 
 ## KV Store Operation Costs
 
@@ -197,7 +197,7 @@ Generated: 2026-05-16T16:12:48.165Z
 ## Surge Prediction Test Result
 
 - **Severity detected**: high
-- **Current/historical ratio**: 4x
+- **Current/historical ratio**: 4.3x
 - **Confidence**: 14% (based on 8 weeks simulated data)
 
 ## Lock Contention Analysis (5 mods, 20 posts)

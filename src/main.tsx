@@ -1,7 +1,8 @@
 import { Devvit } from '@devvit/public-api'
 import { Dashboard } from './ui/pages/Dashboard.js'
-import { onModAction }   from './triggers/onModAction.js'
-import { onReportFiled } from './triggers/onReportFiled.js'
+import { onModAction }             from './triggers/onModAction.js'
+import { onReportFiled }           from './triggers/onReportFiled.js'
+import { onCommentReportFiled }    from './triggers/onCommentReportFiled.js'
 import { runHourlyJobs } from './triggers/scheduled.js'
 import { bootstrapFromModLog } from './modules/bootstrap/modlog.js'
 import { keys } from './store/keys.js'
@@ -62,9 +63,11 @@ Devvit.addMenuItem({
 // ─── Triggers ────────────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-Devvit.addTrigger({ event: 'ModAction',   onEvent: onModAction   as any })
+Devvit.addTrigger({ event: 'ModAction',       onEvent: onModAction          as any })
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-Devvit.addTrigger({ event: 'PostReport',  onEvent: onReportFiled as any })
+Devvit.addTrigger({ event: 'PostReport',      onEvent: onReportFiled        as any })
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+Devvit.addTrigger({ event: 'CommentReport',   onEvent: onCommentReportFiled as any })
 
 // ─── Scheduled Jobs ───────────────────────────────────────────────────────────
 

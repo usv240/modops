@@ -1,10 +1,10 @@
 {
-  "runAt": "2026-05-16T16:12:48.164Z",
+  "runAt": "2026-05-20T05:29:42.754Z",
   "summary": {
     "total": 72,
     "passed": 72,
     "failed": 0,
-    "durationMs": 27
+    "durationMs": 32
   },
   "results": [
     {
@@ -77,7 +77,7 @@
       "suite": "Flood Detection (8-in-10-min rule)",
       "name": "8th report triggers flood",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Flood Detection (8-in-10-min rule)",
@@ -113,13 +113,13 @@
       "suite": "Flood Detection (8-in-10-min rule)",
       "name": "flood threshold is exactly 8, not 7",
       "status": "pass",
-      "ms": 0
+      "ms": 1
     },
     {
       "suite": "Trust Signal & Reason Scoring",
       "name": "fresh reason → neutral (insufficient data)",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Trust Signal & Reason Scoring",
@@ -167,13 +167,13 @@
       "suite": "Trust Signal & Reason Scoring",
       "name": "description string includes count and percentage",
       "status": "pass",
-      "ms": 0
+      "ms": 1
     },
     {
       "suite": "Trust Signal & Reason Scoring",
       "name": "different reasons have independent scores",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Usernotes",
@@ -209,7 +209,7 @@
       "suite": "Usernotes",
       "name": "username sliced at 60 chars for KV key",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Usernotes",
@@ -227,7 +227,7 @@
       "suite": "Lock System",
       "name": "first mod acquires lock successfully",
       "status": "pass",
-      "ms": 0
+      "ms": 1
     },
     {
       "suite": "Lock System",
@@ -257,7 +257,7 @@
       "suite": "Lock System",
       "name": "expired lock (> 5 min) is treated as unlocked",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Lock System",
@@ -293,7 +293,7 @@
       "suite": "Handoff Log",
       "name": "pending count updates",
       "status": "pass",
-      "ms": 0
+      "ms": 1
     },
     {
       "suite": "Handoff Log",
@@ -305,7 +305,7 @@
       "suite": "Surge Prediction",
       "name": "no data → no prediction",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Surge Prediction",
@@ -335,7 +335,7 @@
       "suite": "Surge Prediction",
       "name": "low ratio (< 2.5) → no prediction",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Surge Prediction",
@@ -347,7 +347,7 @@
       "suite": "Surge Prediction",
       "name": "confidence scales with data points",
       "status": "pass",
-      "ms": 0
+      "ms": 1
     },
     {
       "suite": "Full Report Flow (E2E Integration)",
@@ -359,7 +359,7 @@
       "suite": "Full Report Flow (E2E Integration)",
       "name": "coordinated flood scenario: 8 reports → flood flag + queue priority",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     },
     {
       "suite": "Full Report Flow (E2E Integration)",
@@ -377,13 +377,13 @@
       "suite": "Live Data Simulation & KV Performance",
       "name": "simulates 1000 reports/day — measures total KV ops",
       "status": "pass",
-      "ms": 0
+      "ms": 1
     },
     {
       "suite": "Live Data Simulation & KV Performance",
       "name": "simulates dashboard load: 20 queue items, 3 mods online",
       "status": "pass",
-      "ms": 0
+      "ms": 1
     },
     {
       "suite": "Live Data Simulation & KV Performance",
@@ -395,13 +395,13 @@
       "suite": "Live Data Simulation & KV Performance",
       "name": "simulates surge: 8 weeks of data, peak Friday evening",
       "status": "pass",
-      "ms": 4
+      "ms": 6
     },
     {
       "suite": "Live Data Simulation & KV Performance",
       "name": "reason scorer after 1000 reports: accuracy and performance",
       "status": "pass",
-      "ms": 3
+      "ms": 8
     },
     {
       "suite": "Webview Message Protocol",
@@ -437,7 +437,7 @@
       "suite": "Webview Message Protocol",
       "name": "demo seed data passes structure validation",
       "status": "pass",
-      "ms": 1
+      "ms": 0
     }
   ],
   "kvOpsAnalysis": {
@@ -500,7 +500,7 @@
       "contentionRate": 80,
       "surgeTest": {
         "severity": "high",
-        "ratio": 4,
+        "ratio": 4.3,
         "confidence": 14
       }
     },

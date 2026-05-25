@@ -161,8 +161,8 @@ async function send(data) {
   switch (type) {
     case 'ready': return // no-op in new arch
     case 'openUrl': if (rest.url) navigateTo(String(rest.url)); return
-    case 'approve':         await apiPost('/api/approve', { postId: rest.postId }); break
-    case 'view':            { const r = await apiPost('/api/view', { postId: rest.postId }); if (r?.url) navigateTo(r.url); } break
+    case 'approve':         console.log('[ModOps] Approve clicked', rest.postId); await apiPost('/api/approve', { postId: rest.postId }); break
+    case 'view':            { const r = await apiPost('/api/view', { postId: rest.postId, commentId: rest.commentId ?? null }); if (r?.url) navigateTo(r.url); } break
     case 'flag':            showToast('Tap an author name in the queue to view and flag their report history.', 'info'); return
     case 'openModmail':     navigateTo('https://mod.reddit.com/mail/all'); return
     case 'replyModmail':    navigateTo(`https://mod.reddit.com/mail/all/${rest.convoId ?? ''}`); return
@@ -230,13 +230,20 @@ async function initFromServer() {
       localStorage.setItem('modops_visited', '1')
       showHelp = true
     }
+    console.log('[ModOps] init ok — queue:', S.queue?.length, '| hasApiKey:', S.hasApiKey, '| demo:', S.isDemo, '| user:', S.username)
     renderAll()
     startTimers()
     startPolling()
     // Kick off a proactive AI scan in the background — flags unreported posts
-    if (S.hasApiKey) apiPost('/api/proactive-scan', {}).then(r => {
-      if (r?.flagged > 0) { return fetch('/api/init').then(res => res.json()).then(d => { S = { ...S, queue: d.queue }; renderContent() }).catch(() => {}) }
-    })
+    if (S.hasApiKey) {
+      console.log('[ModOps] triggering proactive AI scan...')
+      apiPost('/api/proactive-scan', {}).then(r => {
+        console.log('[ModOps] AI scan result — flagged:', r?.flagged ?? 'null', r)
+        if (r?.flagged > 0) { return fetch('/api/init').then(res => res.json()).then(d => { S = { ...S, queue: d.queue }; renderContent() }).catch(() => {}) }
+      })
+    } else {
+      console.warn('[ModOps] AI scan skipped — no API key saved in Settings')
+    }
   } catch (e) {
     console.error('[ModOps] init failed', e)
     setTimeout(initFromServer, 2000) // retry
@@ -253,6 +260,12 @@ function startPolling() {
       const r = await apiPost('/api/poll', {})
       if (!r) return
       _lastDataAt = Date.now()
+      const lockCount = Object.values(r.locks ?? {}).filter(Boolean).length
+      if (lockCount > 0) console.log('[ModOps] poll — locks active:', lockCount, r.locks)
+      if (r.queueLength !== S.queue?.length) {
+        console.log('[ModOps] poll — queue changed:', r.queueLength, '→ refreshing')
+        fetch('/api/init').then(res => res.json()).then(d => { if (d.queue) { S = { ...S, queue: d.queue }; renderContent() } }).catch(() => {})
+      }
       if (r.team) { S.team = r.team; renderHeader(); renderStats() }
 
       // Apply live lock states and flash cards that just became locked
@@ -341,10 +354,10 @@ function _swipeEnd() {
   card.style.background = ''
   setTimeout(() => { card.style.transition = '' }, 220)
 
-  const postId = card.dataset.expand
-  if (!postId || postId.startsWith('demo_') || Math.abs(dx) < SWIPE_THRESHOLD) return
+  const expandId = card.dataset.expand
+  if (!expandId || expandId.startsWith('demo_') || Math.abs(dx) < SWIPE_THRESHOLD) return
 
-  const q = demoQueue().find(item => item.postId === postId)
+  const q = demoQueue().find(item => (item.commentId ?? item.postId) === expandId)
   if (!q) return
   // Don't allow swipe actions on items locked by another mod
   if (q.isLocked && q.lockedBy !== S?.username) return
@@ -436,11 +449,13 @@ function showUndoToast(postId, label) {
   if (!zone) return
   const el = document.createElement('div')
   el.className = 'toast toast-ok'
-  el.style.cssText = 'pointer-events:all;display:flex;align-items:center;gap:8px;min-width:180px;'
+  el.style.cssText = 'pointer-events:all;display:block;width:160px;cursor:pointer;'
   el.innerHTML = `
-    <span style="flex:1;">${label}</span>
-    <button data-undo="${postId}" style="background:rgba(255,255,255,0.25);border:1px solid rgba(255,255,255,0.4);color:#fff;padding:2px 9px;border-radius:10px;cursor:pointer;font-size:11px;font-weight:700;font-family:inherit;white-space:nowrap;">Undo</button>
-    <span class="undo-cd" style="font-size:10px;opacity:0.65;min-width:14px;text-align:right;">5s</span>`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+      <span style="font-weight:600;">${label}</span>
+      <span class="undo-cd" style="font-size:10px;opacity:0.6;">5s</span>
+    </div>
+    <button data-undo="${postId}" style="display:block;width:100%;background:#e53935;border:none;color:#fff;padding:4px 0;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;font-family:inherit;">Undo</button>`
   zone.appendChild(el)
 
   let secs = 5
@@ -891,12 +906,13 @@ function queueHtml() {
 
 const _SWIPE_HINTS = `<span class="swipe-hint swipe-hint-approve">✓ Approve</span><span class="swipe-hint swipe-hint-remove">✕ Remove</span>`
 
-function actionBtns(postId, authorName) {
+function actionBtns(postId, authorName, commentId) {
+  const cid = commentId ? ` data-comment-id="${esc(commentId)}"` : ''
   return `
     <div class="q-acts">
-      <button class="btn btn-sm btn-remove"  data-do="open-remove" data-id="${esc(postId)}" data-author="${esc(authorName || '')}">Remove</button>
-      <button class="btn btn-sm btn-approve" data-do="approve"     data-id="${esc(postId)}">Approve</button>
-      <button class="btn btn-sm btn-view"    data-do="view"        data-id="${esc(postId)}">View →</button>
+      <button class="btn btn-sm btn-remove"  data-do="open-remove" data-id="${esc(postId)}"${cid} data-author="${esc(authorName || '')}">Remove</button>
+      <button class="btn btn-sm btn-approve" data-do="approve"     data-id="${esc(postId)}"${cid}>Approve</button>
+      <button class="btn btn-sm btn-view"    data-do="view"        data-id="${esc(postId)}"${cid}>View →</button>
     </div>`
 }
 
@@ -937,7 +953,8 @@ function urgentCard(q) {
   const flood     = q.isAttackFlagged
   const isAI      = q.source === 'ai'
   const cardCls   = flood ? 'card-flood' : isAI ? 'card-ai' : 'card-lowrep'
-  const expanded  = _expanded.has(q.postId)
+  const expandKey = q.commentId ?? q.postId
+  const expanded  = _expanded.has(expandKey)
   const p         = calcPriority(q)
   const priColor  = p.total >= 60 ? 'var(--red)' : p.total >= 35 ? 'var(--orange)' : 'var(--weak)'
   const myLock    = q.isLocked && q.lockedBy === S?.username
@@ -946,14 +963,20 @@ function urgentCard(q) {
 
   const dot = `<span style="color:var(--border);margin:0 0.15rem;">·</span>`
   const metaParts = []
-  if (flood)     metaParts.push(`<span style="color:var(--red);font-weight:600;">⚠ Flood</span>`)
-  else if (isAI) metaParts.push(`<span style="color:#7c3aed;font-weight:600;">🤖 AI</span>`)
-  const sc = q.trustSignal?.level === 'trusted' ? '#1a7a35' : q.trustSignal?.level === 'untrusted' ? 'var(--red)' : 'var(--weak)'
-  metaParts.push(`<span style="color:${sc};">${sigLbl(q.trustSignal?.level??'neutral')}</span>`)
-  if (q.trustSignal?.reason) metaParts.push(`<span style="color:var(--weak);">${esc(trunc(q.trustSignal.reason,30))}</span>`)
+  if (flood) {
+    metaParts.push(`<span style="color:var(--red);font-weight:600;">⚠ Flood</span>`)
+  } else if (isAI) {
+    metaParts.push(`<span style="color:#7c3aed;font-weight:600;">✦ AI flagged</span>`)
+    if (q.aiViolation) metaParts.push(`<span style="color:var(--weak);">${esc(trunc(q.aiViolation, 24))}</span>`)
+    if (q.aiConfidence) metaParts.push(`<span style="color:#7c3aed;">${q.aiConfidence}% confidence</span>`)
+  } else {
+    const sc = q.trustSignal?.level === 'trusted' ? '#1a7a35' : q.trustSignal?.level === 'untrusted' ? 'var(--red)' : 'var(--weak)'
+    metaParts.push(`<span style="color:${sc};">${sigLbl(q.trustSignal?.level??'neutral')}</span>`)
+    if (q.trustSignal?.reason) metaParts.push(`<span style="color:var(--weak);">${esc(trunc(q.trustSignal.reason,30))}</span>`)
+  }
 
   return `
-    <div class="card ${cardCls}" data-expand="${esc(q.postId)}" style="cursor:pointer;position:relative;">
+    <div class="card ${cardCls}" data-expand="${esc(expandKey)}" style="cursor:pointer;position:relative;">
       ${_SWIPE_HINTS}
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.375rem;margin-bottom:0.2rem;">
         <span style="font-size:0.875rem;font-weight:600;line-height:1.35;flex:1;min-width:0;${expanded?'':'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'}">${title}</span>
@@ -966,29 +989,38 @@ function urgentCard(q) {
       ${myLock  ? `<div style="font-size:0.65rem;color:var(--blue);margin-bottom:0.2rem;">You're reviewing this</div>` : ''}
       ${isAI && q.aiViolation && expanded ? `<div style="font-size:0.65rem;color:#7c3aed;margin-bottom:0.2rem;">Likely: ${esc(q.aiViolation)}</div>` : ''}
       ${expanded ? priorityBreakdown(q) : ''}
-      ${expanded ? postPreviewHtml(q.postId) : ''}
-      ${expanded ? suggestionHtml(q.postId, q) : ''}
-      ${theirLock ? `<div style="font-size:0.65rem;color:var(--weak);">🔒 ${esc(q.lockedBy||'')} is reviewing</div>` : actionBtns(q.postId, q.authorName)}
+      ${expanded && !q.commentBody ? postPreviewHtml(q.postId) : ''}
+      ${expanded && q.commentBody ? `<div style="font-size:0.72rem;color:var(--fg);background:rgba(255,255,255,0.05);border-left:3px solid #60a5fa;padding:0.3rem 0.5rem;border-radius:0 4px 4px 0;margin-bottom:0.3rem;">💬 "${esc(q.commentBody)}"</div>` : ''}
+      ${expanded && !theirLock ? suggestionHtml(q.postId, q) : ''}
+      ${theirLock ? `<div style="display:flex;align-items:center;gap:0.4rem;padding:0.3rem 0.5rem;background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.3);border-radius:6px;font-size:0.72rem;color:#60a5fa;font-weight:600;">🔒 ${esc(q.lockedBy||'')} is reviewing</div>` : actionBtns(q.postId, q.authorName, q.commentId)}
     </div>`
 }
 
 function routineCard(q) {
   const myLock    = q.isLocked && q.lockedBy === S?.username
   const theirLock = q.isLocked && !myLock
-  const expanded  = _expanded.has(q.postId)
+  const expandKey = q.commentId ?? q.postId
+  const expanded  = _expanded.has(expandKey)
   const p         = calcPriority(q)
   const priColor  = p.total >= 60 ? 'var(--red)' : p.total >= 35 ? 'var(--orange)' : 'var(--weak)'
   const title     = esc(expanded ? q.title : trunc(q.title, 90))
 
   const dot = `<span style="color:var(--border);margin:0 0.15rem;">·</span>`
+  const isAIr = q.source === 'ai'
   const sc  = q.trustSignal?.level === 'trusted' ? '#1a7a35' : q.trustSignal?.level === 'untrusted' ? 'var(--red)' : 'var(--weak)'
-  const metaParts = [
-    `<span style="color:${sc};">${sigLbl(q.trustSignal?.level??'neutral')}</span>`,
-    ...(q.trustSignal?.reason ? [`<span style="color:var(--weak);">${esc(trunc(q.trustSignal.reason,32))}</span>`] : [])
-  ]
+  const metaParts = isAIr
+    ? [
+        `<span style="color:#7c3aed;font-weight:600;">✦ AI flagged</span>`,
+        ...(q.aiViolation ? [`<span style="color:var(--weak);">${esc(trunc(q.aiViolation,24))}</span>`] : []),
+        ...(q.aiConfidence ? [`<span style="color:#7c3aed;">${q.aiConfidence}%</span>`] : []),
+      ]
+    : [
+        `<span style="color:${sc};">${sigLbl(q.trustSignal?.level??'neutral')}</span>`,
+        ...(q.trustSignal?.reason ? [`<span style="color:var(--weak);">${esc(trunc(q.trustSignal.reason,32))}</span>`] : [])
+      ]
 
   return `
-    <div class="card card-routine" data-expand="${esc(q.postId)}" style="cursor:pointer;position:relative;">
+    <div class="card card-routine" data-expand="${esc(expandKey)}" style="cursor:pointer;position:relative;">
       ${_SWIPE_HINTS}
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.375rem;margin-bottom:0.2rem;">
         <span style="font-size:0.875rem;font-weight:600;line-height:1.35;flex:1;min-width:0;${expanded?'':'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'}">${title}</span>
@@ -1000,9 +1032,10 @@ function routineCard(q) {
       </div>
       ${myLock ? `<div style="font-size:0.65rem;color:var(--blue);margin-bottom:0.2rem;">You're reviewing this</div>` : ''}
       ${expanded ? priorityBreakdown(q) : ''}
-      ${expanded ? postPreviewHtml(q.postId) : ''}
-      ${expanded ? suggestionHtml(q.postId, q) : ''}
-      ${theirLock ? `<div style="font-size:0.65rem;color:var(--weak);">🔒 ${esc(q.lockedBy||'')} is reviewing${q.lockedAt?' · '+ago(q.lockedAt):''}</div>` : actionBtns(q.postId, q.authorName)}
+      ${expanded && !q.commentBody ? postPreviewHtml(q.postId) : ''}
+      ${expanded && q.commentBody ? `<div style="font-size:0.72rem;color:var(--fg);background:rgba(255,255,255,0.05);border-left:3px solid #60a5fa;padding:0.3rem 0.5rem;border-radius:0 4px 4px 0;margin-bottom:0.3rem;">💬 "${esc(q.commentBody)}"</div>` : ''}
+      ${expanded && !theirLock ? suggestionHtml(q.postId, q) : ''}
+      ${theirLock ? `<div style="display:flex;align-items:center;gap:0.4rem;padding:0.3rem 0.5rem;background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.3);border-radius:6px;font-size:0.72rem;color:#60a5fa;font-weight:600;">🔒 ${esc(q.lockedBy||'')} is reviewing${q.lockedAt?' · '+ago(q.lockedAt):''}</div>` : actionBtns(q.postId, q.authorName, q.commentId)}
     </div>`
 }
 
@@ -1395,12 +1428,19 @@ document.addEventListener('click', (e) => {
   if (action === 'use-suggestion') {
     const sugAction = t.dataset.action
     const sugAuthor = t.dataset.author || ''
+    console.log('[ModOps] AI suggestion used', sugAction, id)
     if (sugAction === 'remove') {
-      showRemoveModal(id, sugAuthor)
+      const sugItem = demoQueue().find(q => q.postId === id)
+      sessionStats.removed++
+      renderStats()
+      scheduleAction(id, 'removed', sugItem,
+        () => apiPost('/api/remove', { postId: id, reasonId: 'custom', customMessage: '', authorName: sugAuthor })
+          .then(r => console.log('[ModOps] AI Remove response', r)))
     } else if (sugAction === 'approve') {
       sessionStats.approved++
       const sugItem = demoQueue().find(q => q.postId === id)
-      scheduleAction(id, 'approved', sugItem, () => apiPost('/api/approve', { postId: id }))
+      scheduleAction(id, 'approved', sugItem, () => apiPost('/api/approve', { postId: id })
+        .then(r => console.log('[ModOps] AI Approve response', r)))
     } else {
       _actioned.add(id)
       if (S) S.queue = S.queue.filter(q => q.postId !== id)
@@ -1414,9 +1454,11 @@ document.addEventListener('click', (e) => {
   if (action === 'open-remove') {
     sessionStats.removed++
     renderStats()
+    const commentId = t.dataset.commentId || null
     const removeItem = demoQueue().find(q => q.postId === id)
     scheduleAction(id, 'removed', removeItem,
-      () => apiPost('/api/remove', { postId: id, reasonId: 'custom', customMessage: '', authorName: t.dataset.author || '' }))
+      () => apiPost('/api/remove', { postId: id, commentId, reasonId: 'custom', customMessage: '', authorName: t.dataset.author || '' })
+        .then(r => console.log('[ModOps] Remove response', r)))
     return
   }
 
@@ -1452,13 +1494,15 @@ document.addEventListener('click', (e) => {
   // Approve — animate card out, show toast
   if (action === 'approve') {
     sessionStats.approved++
+    const commentId = t.dataset.commentId || null
     const approveItem = demoQueue().find(q => q.postId === id)
-    scheduleAction(id, 'approved', approveItem, () => apiPost('/api/approve', { postId: id }))
+    scheduleAction(id, 'approved', approveItem, () => apiPost('/api/approve', { postId: id, commentId }))
     return
   }
   if (action === 'view') {
-    showToast('Opening post...', 'info')
-    send({ type: 'view', postId: id }) // acquires lock + server handles navigation
+    const commentId = t.dataset.commentId || null
+    showToast(commentId ? 'Opening comment...' : 'Opening post...', 'info')
+    send({ type: 'view', postId: id, commentId })
     return
   }
 
@@ -1649,7 +1693,7 @@ document.addEventListener('keydown', (e) => {
       if (!top) return
       currentTab = 'queue'; renderTabs()
       showToast('Opening post…', 'info')
-      send({ type: 'view', postId: top.postId })
+      send({ type: 'view', postId: top.postId, commentId: top.commentId ?? null })
       e.preventDefault(); break
 
     case '1': currentTab = 'queue'; renderTabs(); renderContent(); break

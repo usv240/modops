@@ -1,10 +1,10 @@
 # ModOps Test Results
-Run: 2026-05-16T16:13:21.406Z
+Run: 2026-05-24T22:46:21.918Z
 
 ## Summary
-- **Passed:** 68
+- **Passed:** 81
 - **Failed:** 0
-- **Total:** 68
+- **Total:** 81
 
 ## Results
 
@@ -76,3 +76,16 @@ Run: 2026-05-16T16:13:21.406Z
 ✅ PASS  demo queue — attack-flagged items have untrusted or flood signal
 ✅ PASS  demo queue — has both urgent and routine items
 ✅ PASS  KV keys — no duplicate prefixes
+✅ PASS  addToQueue — new post entry added
+✅ PASS  addToQueue — duplicate post increments reportCount
+✅ PASS  addToQueue — new comment entry added alongside post entry
+✅ PASS  addToQueue — comment entry stores commentBody
+✅ PASS  addToQueue — duplicate comment increments reportCount (not a new entry)
+✅ PASS  addToQueue — different commentIds on same post are separate entries
+✅ PASS  addToQueue — comment title uses 💬 prefix
+✅ PASS  removeFromQueue — t1_ removes only that comment entry
+✅ PASS  removeFromQueue — t1_ does not remove the parent post entry
+✅ PASS  removeFromQueue — t3_ removes post entry AND all its comment entries
+✅ PASS  removeFromQueue — t3_ leaves unrelated post untouched
+✅ PASS  removeFromQueue — removing non-existent id returns same queue
+✅ PASS  removeFromQueue — t3_ on post with no comment entries works

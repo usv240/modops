@@ -35,10 +35,11 @@
     ]
   },
   "triggers": {
-    "onAppInstall":  "/internal/triggers/on-install",
-    "onAppUpgrade":  "/internal/triggers/on-upgrade",
-    "onModAction":   "/internal/triggers/on-mod-action",
-    "onPostReport":  "/internal/triggers/on-report"
+    "onAppInstall":    "/internal/triggers/on-install",
+    "onAppUpgrade":    "/internal/triggers/on-upgrade",
+    "onModAction":     "/internal/triggers/on-mod-action",
+    "onPostReport":    "/internal/triggers/on-report",
+    "onCommentReport": "/internal/triggers/on-comment-report"
   },
   "scheduler": {
     "tasks": {

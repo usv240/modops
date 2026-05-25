@@ -283,6 +283,123 @@ test('KV keys — no duplicate prefixes', () => {
   assert.ok(unique.size >= 5, 'expect at least 5 distinct key namespaces')
 })
 
+// ─── queue: addToQueue logic ──────────────────────────────────────────────────
+
+// Inline pure version of addToQueue (no KV / Devvit deps)
+function addToQueue(queue, postId, title, { reason, authorName, source = 'report', commentId, commentBody } = {}) {
+  const q = [...queue]
+  const idx = commentId
+    ? q.findIndex(e => e.commentId === commentId)
+    : q.findIndex(e => e.postId === postId && !e.commentId)
+  if (idx >= 0) {
+    if (source === 'report' || source === 'comment') q[idx] = { ...q[idx], reportCount: q[idx].reportCount + 1 }
+    if (authorName && !q[idx].authorName) q[idx] = { ...q[idx], authorName }
+  } else {
+    q.unshift({ postId, title, addedAt: Date.now(), reportCount: 1, reason, authorName, source, commentId, commentBody })
+  }
+  return q
+}
+
+// Inline pure version of removeFromQueue
+function removeFromQueue(queue, id) {
+  return id.startsWith('t1_')
+    ? queue.filter(e => e.commentId !== id)
+    : queue.filter(e => e.postId !== id)
+}
+
+test('addToQueue — new post entry added', () => {
+  const q = addToQueue([], 't3_abc', 'Some post', { source: 'report' })
+  assert.equal(q.length, 1)
+  assert.equal(q[0].postId, 't3_abc')
+  assert.equal(q[0].source, 'report')
+})
+
+test('addToQueue — duplicate post increments reportCount', () => {
+  let q = addToQueue([], 't3_abc', 'Some post', { source: 'report' })
+  q = addToQueue(q, 't3_abc', 'Some post', { source: 'report' })
+  assert.equal(q.length, 1)
+  assert.equal(q[0].reportCount, 2)
+})
+
+test('addToQueue — new comment entry added alongside post entry', () => {
+  let q = addToQueue([], 't3_abc', 'Some post', { source: 'report' })
+  q = addToQueue(q, 't3_abc', '💬 Some post', { source: 'comment', commentId: 't1_xyz', commentBody: 'bad comment' })
+  assert.equal(q.length, 2)
+  assert.ok(q.some(e => e.commentId === 't1_xyz'))
+  assert.ok(q.some(e => !e.commentId))
+})
+
+test('addToQueue — comment entry stores commentBody', () => {
+  const q = addToQueue([], 't3_abc', '💬 post', { source: 'comment', commentId: 't1_xyz', commentBody: 'spam content' })
+  assert.equal(q[0].commentBody, 'spam content')
+})
+
+test('addToQueue — duplicate comment increments reportCount (not a new entry)', () => {
+  let q = addToQueue([], 't3_abc', '💬 post', { source: 'comment', commentId: 't1_xyz' })
+  q = addToQueue(q, 't3_abc', '💬 post', { source: 'comment', commentId: 't1_xyz' })
+  assert.equal(q.length, 1)
+  assert.equal(q[0].reportCount, 2)
+})
+
+test('addToQueue — different commentIds on same post are separate entries', () => {
+  let q = addToQueue([], 't3_abc', '💬 post', { source: 'comment', commentId: 't1_aaa' })
+  q = addToQueue(q, 't3_abc', '💬 post', { source: 'comment', commentId: 't1_bbb' })
+  assert.equal(q.length, 2)
+})
+
+test('addToQueue — comment title uses 💬 prefix', () => {
+  const postId = 't3_abc'
+  const title = 'My post'
+  const displayTitle = `💬 ${title}`
+  const q = addToQueue([], postId, displayTitle, { source: 'comment', commentId: 't1_xyz' })
+  assert.ok(q[0].title.startsWith('💬'))
+})
+
+// ─── queue: removeFromQueue logic ────────────────────────────────────────────
+
+const mixedQueue = [
+  { postId: 't3_post1', commentId: undefined,   reportCount: 3 },
+  { postId: 't3_post1', commentId: 't1_cmnt1',  reportCount: 1 },
+  { postId: 't3_post1', commentId: 't1_cmnt2',  reportCount: 2 },
+  { postId: 't3_post2', commentId: undefined,   reportCount: 5 },
+  { postId: 't3_post2', commentId: 't1_cmnt3',  reportCount: 1 },
+]
+
+test('removeFromQueue — t1_ removes only that comment entry', () => {
+  const result = removeFromQueue(mixedQueue, 't1_cmnt1')
+  assert.equal(result.length, 4)
+  assert.ok(!result.some(e => e.commentId === 't1_cmnt1'))
+  assert.ok(result.some(e => e.commentId === 't1_cmnt2'))
+})
+
+test('removeFromQueue — t1_ does not remove the parent post entry', () => {
+  const result = removeFromQueue(mixedQueue, 't1_cmnt1')
+  assert.ok(result.some(e => e.postId === 't3_post1' && !e.commentId))
+})
+
+test('removeFromQueue — t3_ removes post entry AND all its comment entries', () => {
+  const result = removeFromQueue(mixedQueue, 't3_post1')
+  assert.equal(result.length, 2)
+  assert.ok(!result.some(e => e.postId === 't3_post1'))
+})
+
+test('removeFromQueue — t3_ leaves unrelated post untouched', () => {
+  const result = removeFromQueue(mixedQueue, 't3_post1')
+  assert.ok(result.some(e => e.postId === 't3_post2' && !e.commentId))
+  assert.ok(result.some(e => e.commentId === 't1_cmnt3'))
+})
+
+test('removeFromQueue — removing non-existent id returns same queue', () => {
+  const result = removeFromQueue(mixedQueue, 't1_ghost')
+  assert.equal(result.length, mixedQueue.length)
+})
+
+test('removeFromQueue — t3_ on post with no comment entries works', () => {
+  const q = [{ postId: 't3_solo', commentId: undefined, reportCount: 2 }]
+  const result = removeFromQueue(q, 't3_solo')
+  assert.equal(result.length, 0)
+})
+
 // ─── Results ─────────────────────────────────────────────────────────────────
 
 const summary = [

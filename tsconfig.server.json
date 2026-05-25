@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "esModuleInterop": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "outDir": "./dist/server",
+    "declaration": true
+  },
+  "include": ["src/server/**/*", "src/modules/**/*", "src/store/**/*", "src/types.ts", "src/config.ts"]
+}

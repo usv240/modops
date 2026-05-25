@@ -7,9 +7,12 @@ import { recordReasonReport } from '../modules/integrity/reasonScorer.js'
 
 // Devvit proto PostReport event shape — reporter identity is not exposed
 type PostReportEvent = {
-  post?:      { id?: string; title?: string }
+  post?:      { id?: string; title?: string; authorName?: string }
+  comment?:   { id?: string; body?: string; author?: string; postId?: string }
   subreddit?: { name?: string }
+  reporter?:  { name?: string }
   reason:     string
+  [key: string]: unknown
 }
 
 type ReportWindowEntry = {
@@ -24,6 +27,8 @@ export async function onReportFiled(
   event: PostReportEvent,
   context: TriggerContext
 ): Promise<void> {
+  console.log('[ModOps] PostReport trigger fired — full event:', JSON.stringify(event))
+
   const kv     = context.kvStore
   const postId = event.post?.id
   const reason = event.reason ?? 'Other'
