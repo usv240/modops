@@ -76,7 +76,7 @@ No configuration required. Works immediately after install. The mod log bootstra
 - **Hono** — lightweight HTTP server framework running inside Devvit's Node.js server
 - **Devvit KV Store** — all data stored in Reddit's own infrastructure
 - **Devvit Scheduler** — hourly surge prediction and data maintenance jobs (`cron: "0 * * * *"`)
-- **Devvit Triggers** — PostReport, ModAction, AppInstall event handlers
+- **Devvit Triggers** — PostReport, CommentReport, ModAction, AppInstall event handlers
 
 No external servers. No third-party data sharing. Everything runs inside Reddit's platform.
 
@@ -109,7 +109,6 @@ src/
     removal/       # Removal reasons
     bootstrap/     # Mod log seeding on install
     ai/            # AI integration — action suggestions, shift briefing, modmail drafts
-    network/       # Cross-subreddit anonymized stats
   store/           # KV store key registry + helpers
   ui/
     demo/          # Demo data seed
